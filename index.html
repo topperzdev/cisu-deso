@@ -551,7 +551,7 @@
                         </div>
                         <div class="rounded-xl border border-slate-200 p-5 lg:col-span-2">
                             <div class="flex items-center gap-2 mb-2"><span class="text-2xl">🗂️</span><h3 class="font-bold text-slate-900">Todas as ocorrências do mês</h3></div>
-                            <p class="text-sm text-slate-500 mb-4">Traz todos os chamados do mês, sem nenhum filtro (inclui dúvidas e chamados cancelados). Os cancelados aparecem marcados como CANCELADO, em vermelho, e são identificados automaticamente pela planilha de controle e pelo próprio Chatwoot. A coluna Duração é calculada entre a data/hora da ocorrência e a data/hora da conclusão, e também é incluída no CSV.</p>
+                            <p class="text-sm text-slate-500 mb-4">Traz todos os chamados do mês, sem nenhum filtro (inclui dúvidas e chamados cancelados). Os cancelados aparecem marcados como CANCELADO, em vermelho, e são identificados automaticamente pela planilha de controle e pelo próprio Chatwoot. A tabela inclui a coluna Duração da ocorrência, calculada entre a data/hora da ocorrência e a data/hora da conclusão; ela também é exportada no CSV.</p>
                             <label for="reportAllMonth" class="block text-xs font-bold text-slate-700 mb-1">Mês</label>
                             <input id="reportAllMonth" type="month" class="w-full max-w-xs p-2.5 border border-slate-300 rounded-lg mb-4 block">
                             <button type="button" onclick="gerarRelatorioMensalUI(true)" id="btnGenerateAll" class="w-full max-w-xs bg-slate-800 hover:bg-slate-900 disabled:opacity-60 text-white font-bold px-4 py-2.5 rounded-lg">Consultar todas as ocorrências do mês</button>
@@ -2825,8 +2825,9 @@
             return s;
         }
 
-        // Converte a data e a hora informadas no Chatwoot em timestamp local.
-        // Aceita datas yyyy-MM-dd ou dd/MM/yyyy e hora separada ou embutida na data.
+
+        // Monta uma data/hora local a partir dos campos de ocorrência do Chatwoot.
+        // Aceita datas yyyy-MM-dd ou dd/MM/yyyy e horário HH:mm ou HH:mm:ss.
         function montarDataHoraRelatorioMensal(dataValor, horaValor) {
             const dataTexto = String(dataValor == null ? '' : dataValor).trim();
             if (!dataTexto) return null;
@@ -2844,10 +2845,9 @@
             const horaTexto = String(horaValor == null ? '' : horaValor).trim();
             let horaMatch = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(horaTexto);
             if (!horaMatch) {
-                // O Chatwoot grava campos de data sem hora como T12:00:00.000Z.
-                // Esse meio-dia é apenas um marcador técnico, não o horário da ocorrência.
-                const dataComHoraReal = !/T12:00(?::00)?(?:\.0+)?Z$/i.test(dataTexto);
-                if (dataComHoraReal) horaMatch = /[T ](\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(dataTexto);
+                // O T12:00:00.000Z é marcador técnico de campos de data sem horário.
+                const marcadorDataSemHora = /T12:00(?::00)?(?:\.0+)?Z$/i.test(dataTexto);
+                if (!marcadorDataSemHora) horaMatch = /[T ](\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(dataTexto);
             }
             if (!horaMatch) return null;
 
@@ -2861,8 +2861,7 @@
             return data.getTime();
         }
 
-        // Duração operacional: conclusão menos início da ocorrência.
-        // Quando não há conclusão informada, não inventa um horário de encerramento.
+        // Duração calculada entre o início e a conclusão efetiva da ocorrência.
         function calcularDuracaoOcorrenciaMensal(atributos) {
             const inicio = montarDataHoraRelatorioMensal(atributos.data_ocorrencia, atributos.hora_ocorrencia);
             if (inicio === null) return 'Dados incompletos';
@@ -2909,18 +2908,19 @@
                     (result.lista || []).forEach(item => { all.set(String(item.chatwoot_id), item); });
                 }
                 const records = Array.from(all.values()).sort((a,b) => Number(a.chatwoot_id) - Number(b.chatwoot_id));
+                const chaveDuracaoCalculada = 'duracao_calculada';
                 const keys = new Set(['chatwoot_id','nome_emissor']);
                 records.forEach(item => { Object.keys(item.custom_attributes || {}).forEach(k => keys.add(k)); });
-                // A coluna é obrigatória no relatório de todas as ocorrências,
-                // mesmo quando o atributo duracao não existe no Chatwoot.
-                if (todos) keys.add('duracao');
-                const preferred = ['chatwoot_id','nome_emissor','cisu_abertura','cisu_fechamento','situacao_cisu','situacao_chamado','status_chamado','data_ocorrencia','hora_ocorrencia','data_conclusao','hora_conclusao','unidade_operacional','tipo_ocorrencia','tipo_servico','informaes_adicionais','gerencia','coordenacao','duracao','responsabilidade'];
+                // Esta chave é exclusiva do cálculo no front-end, não depende de existir
+                // um atributo chamado "duracao" cadastrado no Chatwoot.
+                if (todos) keys.add(chaveDuracaoCalculada);
+                const preferred = ['chatwoot_id','nome_emissor','cisu_abertura','cisu_fechamento','situacao_cisu','situacao_chamado','status_chamado','data_ocorrencia','hora_ocorrencia','data_conclusao','hora_conclusao','duracao_calculada','unidade_operacional','tipo_ocorrencia','tipo_servico','informaes_adicionais','gerencia','coordenacao','duracao','responsabilidade'];
                 const headers = [...preferred.filter(k => keys.has(k)), ...Array.from(keys).filter(k => !preferred.includes(k))];
                 const rows = records.map(item => {
                     const row = {};
                     const atributos = item.custom_attributes || {};
                     headers.forEach(k => {
-                        if (k === 'duracao' && todos) {
+                        if (k === chaveDuracaoCalculada) {
                             row[k] = calcularDuracaoOcorrenciaMensal(atributos);
                         } else {
                             row[k] = (k === 'chatwoot_id' || k === 'nome_emissor')
@@ -2948,16 +2948,16 @@
         function renderizarTabelaRelatorioMensal() {
             const wrap = document.getElementById('monthlyReportTableWrap');
             const { headers, rows } = relatorioMensalAtual;
-            if (!rows.length) { wrap.innerHTML = '<p class="text-sm text-slate-500 p-4">Nenhum registro encontrado no período selecionado.</p>'; return; }
+            if (!rows.length) { wrap.innerHTML = '<p class="text-sm text-slate-500 p-4">Nenhuma CISU encontrada no período selecionado.</p>'; return; }
             const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-            const rotulo = h => h === 'duracao' ? 'Duração' : h.replace(/_/g,' ');
+            const rotulo = h => h === 'duracao_calculada' ? 'Duração da ocorrência' : h.replace(/_/g,' ');
             wrap.innerHTML = '<table class="min-w-full text-xs text-left border-collapse"><thead><tr class="bg-slate-800 text-white">' + headers.map(h => '<th class="p-2 border whitespace-nowrap">' + esc(rotulo(h)) + '</th>').join('') + '</tr></thead><tbody>' + rows.map(row => '<tr class="' + ((row.situacao_chamado === 'CANCELADO' || row.situacao_cisu === 'CANCELADO') ? 'bg-red-100 text-red-800 font-semibold' : 'odd:bg-white even:bg-slate-50') + '">' + headers.map(h => '<td class="p-2 border whitespace-nowrap">' + esc(row[h]) + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
         }
 
         function baixarRelatorioMensalCSV() {
             const { headers, rows, month } = relatorioMensalAtual;
             if (!headers.length) { mostrarStatusRelatorios('Gere o relatório mensal antes de baixar.', 'erro'); return; }
-            const csvHeaders = headers.map(h => h === 'duracao' ? 'Duração' : h);
+            const csvHeaders = headers.map(h => h === 'duracao_calculada' ? 'Duração da ocorrência' : h);
             const csv = '\uFEFF' + [csvHeaders, ...rows.map(row => headers.map(h => row[h] ?? ''))].map(row => row.map(csvEscapeRelatorio).join(';')).join('\r\n');
             const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
             const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = (relatorioMensalAtual.todos ? 'relatorio_ocorrencias_' : 'relatorio_CISUs_') + month + '.csv'; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(link.href);
