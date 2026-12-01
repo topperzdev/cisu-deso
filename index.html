@@ -2790,6 +2790,8 @@
             } catch (e) {
                 if (e && e.name === 'AbortError') {
                     mostrarStatusRelatorios('A consulta do relatório diário demorou mais de 5 minutos e foi cancelada. Tente novamente; se persistir, verifique a conexão com o Chatwoot.', 'erro');
+                } else if (e && e.name === 'TypeError') {
+                    mostrarStatusRelatorios('O Apps Script não devolveu resposta: a conexão caiu ou a execução foi encerrada por tempo. Tente novamente; se repetir, gere um plantão por vez.', 'erro');
                 } else {
                     mostrarStatusRelatorios('Não foi possível gerar o relatório diário: ' + e.message, 'erro');
                 }
@@ -2918,7 +2920,7 @@
                     btn.textContent = 'Consultando ' + ini.split('-').reverse().join('/') + ' – ' + fim.split('-').reverse().join('/');
                     const url = new URL(base); url.searchParams.set('data_ini',ini); url.searchParams.set('data_fim',fim);
                     if (todos) url.searchParams.set('todos', '1');
-                    const response = await fetch(url.toString());
+                    const response = await repFetch(url.toString());
                     if (!response.ok) throw new Error('Falha HTTP ' + response.status + ' no período ' + ini + ' a ' + fim);
                     const result = await response.json();
                     if (!result.encontrado) throw new Error(result.erro || 'Erro na consulta ' + ini + ' a ' + fim);
@@ -3011,7 +3013,7 @@
                 url.searchParams.set('acao', 'auditoria');
                 url.searchParams.set('plantao', '1');
                 url.searchParams.set('data', data);
-                const response = await fetch(url.toString());
+                const response = await repFetch(url.toString());
                 if (!response.ok) throw new Error('Falha HTTP ' + response.status);
                 const result = await response.json();
                 if (!result.encontrado) throw new Error(result.erro || 'O Apps Script não conseguiu executar a auditoria do plantão.');
@@ -4670,7 +4672,8 @@
         }
 
         function populatePdfFields(data) {
-            const stage = data.estagio === 'FINAL' ? 'FINAL' : (data.estagio === 'CANCELADO' ? 'CANCELADO' : 'INICIAL');
+            const estagioRegistro = String(data.estagio || data.tipo_registro || '').toUpperCase();
+            const stage = estagioRegistro.indexOf('FINAL') >= 0 ? 'FINAL' : (estagioRegistro.indexOf('CANCEL') >= 0 ? 'CANCELADO' : 'INICIAL');
             const encerrado = stage !== 'INICIAL';
             const setText = (id, value) => {
                 document.getElementById(id).textContent = String(value || '').trim() || '—';
@@ -4686,8 +4689,8 @@
                 ? `${durationMatch[1]}h ${durationMatch[2]}min`
                 : duration || '—';
 
-            setText('pdf_protocol', data.chatwoot_id);
-            setText('pdf_registry', data.registro_cco);
+            setText('pdf_protocol', data.chatwoot_id || data.chamado || data.protocolo);
+            setText('pdf_registry', data.registro_cco || data.registro || data.cisu);
             setText('pdf_emission_date', formatDate(data.data_emissao));
             setText('pdf_stage_initial', `${stage === 'INICIAL' ? '(X)' : '( )'} Abertura (Inicial)`);
             setText('pdf_stage_final', `${stage === 'FINAL' ? '(X)' : '( )'} Fechamento (Final)`);
@@ -4796,16 +4799,45 @@
             }
         }
 
+        async function completarRegistroParaPdf(record) {
+            if (!record) return record;
+            const temPontos = String(record.pe_afetado || '').trim().length > 0;
+            const temTipo = String(record.tipo_ocorrencia || '').trim().length > 0;
+            if (temPontos && temTipo) return record;
+            try {
+                const url = new URL(obterBaseAppsScriptRelatorios());
+                url.searchParams.set('acao', 'registro_extra');
+                url.searchParams.set('token', obterTokenLogin() || '');
+                if (record.chatwoot_id) url.searchParams.set('chatwoot_id', record.chatwoot_id);
+                if (record.registro_cco) url.searchParams.set('registro_cco', record.registro_cco);
+                if (record.estagio) url.searchParams.set('estagio', record.estagio);
+                if (record.data_emissao) url.searchParams.set('data_emissao', String(record.data_emissao).slice(0, 10));
+                url.searchParams.set('_', String(Date.now()));
+                const dados = await repLerResposta(await repFetch(url.toString()));
+                const extra = dados && dados.encontrado ? (dados.extra || {}) : {};
+                return Object.assign({}, record, {
+                    registro_cco: record.registro_cco || extra.registro_cco || '',
+                    pe_afetado: record.pe_afetado || extra.pe_afetado || '',
+                    tipo_ocorrencia: record.tipo_ocorrencia || extra.tipo_ocorrencia || '',
+                    fim_previsto_dt: record.fim_previsto_dt || extra.fim_previsto_dt || '',
+                    causa_detalhada: record.causa_detalhada || extra.causa_detalhada || ''
+                });
+            } catch (error) {
+                console.warn('Não foi possível completar os dados do PDF a partir da planilha:', error);
+                return record;
+            }
+        }
+
         async function downloadPdfForRecord(id) {
             const record = dbData.find(item => item.id === id);
-            if (record) {
-                try {
-                    populatePdfFields(record);
-                    await exportHtmlToPdf(record.registro_cco);
-                } catch (error) {
-                    console.error('Erro ao baixar PDF do registro CISU:', error);
-                    alert('Não foi possível gerar o PDF. Verifique sua conexão com a internet e tente novamente.');
-                }
+            if (!record) return;
+            try {
+                const completo = await completarRegistroParaPdf(record);
+                populatePdfFields(completo);
+                await exportHtmlToPdf(completo.registro_cco || 'CISU');
+            } catch (error) {
+                console.error('Erro ao baixar PDF do registro CISU:', error);
+                alert('Não foi possível gerar o PDF. Verifique sua conexão com a internet e tente novamente.');
             }
         }
 
