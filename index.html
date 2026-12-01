@@ -2808,20 +2808,38 @@
             return '"' + s.replace(/"/g, '""') + '"';
         }
 
-        // Limpa os valores vindos do Chatwoot para o relatório mensal:
-        // datas no formato "2026-11-18T12:00:00.000Z" perdem o "T12:00:00.000Z"
-        // (o Chatwoot grava data sem hora ao meio-dia UTC) e passam para dd/mm/aaaa.
+        // Limpa os valores vindos do Chatwoot para o relatório mensal.
+        // Campos de data do Chatwoot vêm com um horário técnico fixo (12:00:00,
+        // normalmente "2026-11-18T12:00:00.000Z") para o dia não deslocar no fuso.
+        // Esse horário não foi digitado por ninguém: não deve aparecer na tela.
+        // Horários reais continuam aparecendo (ex.: "2026-11-18T08:30:00-03:00").
+        // Aceita ISO/americano com ou sem "T", segundos, milissegundos e fuso,
+        // além do formato brasileiro dd/mm/aaaa [hh:mm[:ss]].
         function limparValorRelatorioMensal(valor) {
             if (valor == null) return '';
             const s = String(valor).trim();
-            const m = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/i);
-            if (m) {
-                const dataBR = m[3] + '/' + m[2] + '/' + m[1];
-                const semHora = /T12:00/i.test(s) && /(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(s);
-                return semHora ? dataBR : dataBR + ' ' + m[4] + ':' + m[5];
+
+            // yyyy-mm-dd [T| ]hh:mm[:ss][.fff][Z|±hh:mm] — data sozinha também cai aqui.
+            const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/i);
+            if (iso) {
+                const dataBR = iso[3] + '/' + iso[2] + '/' + iso[1];
+                if (!iso[4]) return dataBR;
+                const segundo = iso[6] || '00';
+                // 12:00:00 é o marcador técnico de "data sem hora" do Chatwoot.
+                const marcadorSemHora = iso[4] === '12' && iso[5] === '00' && segundo === '00';
+                return marcadorSemHora ? dataBR : dataBR + ' ' + iso[4] + ':' + iso[5];
             }
-            const d = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-            if (d) return d[3] + '/' + d[2] + '/' + d[1];
+
+            // dd/mm/aaaa [T| ]hh:mm[:ss]
+            const br = s.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+            if (br) {
+                const dataBR = br[1] + '/' + br[2] + '/' + br[3];
+                if (!br[4]) return dataBR;
+                const segundo = br[6] || '00';
+                const marcadorSemHora = br[4] === '12' && br[5] === '00' && segundo === '00';
+                return marcadorSemHora ? dataBR : dataBR + ' ' + br[4] + ':' + br[5];
+            }
+
             return s;
         }
 
@@ -2845,8 +2863,9 @@
             const horaTexto = String(horaValor == null ? '' : horaValor).trim();
             let horaMatch = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(horaTexto);
             if (!horaMatch) {
-                // O T12:00:00.000Z é marcador técnico de campos de data sem horário.
-                const marcadorDataSemHora = /T12:00(?::00)?(?:\.0+)?Z$/i.test(dataTexto);
+                // O 12:00:00 (com T ou espaço, com ou sem fuso) é marcador técnico
+                // de campo de data sem horário — não é hora real de ocorrência.
+                const marcadorDataSemHora = /[T ]12:00(?::00)?(?:\.0+)?(?:Z|[+-]\d{2}:?\d{2})?$/i.test(dataTexto);
                 if (!marcadorDataSemHora) horaMatch = /[T ](\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(dataTexto);
             }
             if (!horaMatch) return null;
