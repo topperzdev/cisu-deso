@@ -2762,7 +2762,7 @@
             try {
                 const url = new URL(base); url.searchParams.set('acao','diario'); url.searchParams.set('data',data);
                 const ctrlDiario = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-                const timerDiario = ctrlDiario ? setTimeout(function () { ctrlDiario.abort(); }, 120000) : null;
+                const timerDiario = ctrlDiario ? setTimeout(function () { ctrlDiario.abort(); }, 300000) : null;
                 let response;
                 try {
                     response = await fetch(url.toString(), ctrlDiario ? { signal: ctrlDiario.signal } : undefined);
@@ -2789,7 +2789,7 @@
                     avisosDiario.length ? 'erro' : 'sucesso');
             } catch (e) {
                 if (e && e.name === 'AbortError') {
-                    mostrarStatusRelatorios('A consulta do relatório diário demorou mais de 2 minutos e foi cancelada. Tente novamente; se persistir, verifique a conexão com o Chatwoot.', 'erro');
+                    mostrarStatusRelatorios('A consulta do relatório diário demorou mais de 5 minutos e foi cancelada. Tente novamente; se persistir, verifique a conexão com o Chatwoot.', 'erro');
                 } else {
                     mostrarStatusRelatorios('Não foi possível gerar o relatório diário: ' + e.message, 'erro');
                 }
@@ -3118,24 +3118,52 @@
             return url.toString();
         }
 
+        // O Apps Script encerra a execução por volta de 6 minutos. Se isso
+        // acontecer, a conexão morre sem resposta e o navegador mostra apenas
+        // "Failed to fetch". Aqui esperamos até 5min30 e traduzimos o erro.
+        const REP_TIMEOUT_MS = 330000;
+
+        async function repFetch(url, opcoes) {
+            const cfg = Object.assign({}, opcoes || {});
+            const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            if (ctrl) cfg.signal = ctrl.signal;
+            const timer = ctrl ? setTimeout(function () { ctrl.abort(); }, REP_TIMEOUT_MS) : null;
+            try {
+                return await fetch(url, cfg);
+            } catch (e) {
+                const msg = String((e && e.message) || '');
+                if (e && (e.name === 'AbortError' || /abort/i.test(msg))) {
+                    throw new Error('o Apps Script não respondeu em ' + Math.round(REP_TIMEOUT_MS / 1000) + 's. A consulta é grande demais para o limite de tempo do Apps Script — reduza o período (por exemplo, uma quinzena) e tente novamente.');
+                }
+                if (e instanceof TypeError || /failed to fetch|networkerror|load failed|fetch failed|network request failed/i.test(msg)) {
+                    throw new Error('a conexão com o Apps Script foi interrompida antes da resposta (o servidor provavelmente encerrou a execução por tempo ou a rede caiu). Tente novamente; se repetir, reduza o período consultado.');
+                }
+                throw e;
+            } finally {
+                if (timer) clearTimeout(timer);
+            }
+        }
+
         async function repLerResposta(response) {
             const texto = (await response.text()).trim();
             let dados;
             try { dados = JSON.parse(texto); } catch (e) {
-                throw new Error('O Apps Script devolveu uma resposta inesperada: ' + texto.slice(0, 200));
+                const status = response && response.status ? response.status : '?';
+                if (!texto) throw new Error('o Apps Script devolveu uma resposta vazia (HTTP ' + status + '). Isso normalmente acontece quando a execução é encerrada por tempo — reduza o período e tente novamente.');
+                throw new Error('o Apps Script devolveu uma resposta inesperada (HTTP ' + status + '): ' + texto.slice(0, 200));
             }
             if (dados && dados.encontrado === false) throw new Error(dados.erro || 'O Apps Script não conseguiu executar a consulta.');
             return dados;
         }
 
         async function repGet(acao, params) {
-            const response = await fetch(repUrl(acao, params));
+            const response = await repFetch(repUrl(acao, params));
             return repLerResposta(response);
         }
 
         async function repPost(acao, dados) {
             const corpo = Object.assign({ acao: acao }, dados || {});
-            const response = await fetch(repUrl(acao, {}), {
+            const response = await repFetch(repUrl(acao, {}), {
                 method: 'POST',
                 body: new URLSearchParams({ data: JSON.stringify(corpo), token: obterTokenLogin() || '' })
             });
@@ -3289,8 +3317,8 @@
             if (meta.varridos !== undefined) partes.push(meta.varridos + ' conversa(s) analisada(s)');
             if (meta.paginas !== undefined) partes.push(meta.paginas + ' página(s)');
             if (meta.observacao) partes.push(meta.observacao);
-            if (meta.truncado) partes.push('⚠ resultado parcial: o limite de páginas ou de tempo foi atingido');
-            if (meta.mensagens_parciais) partes.push('⚠ algumas mensagens não puderam ser lidas');
+            if (meta.truncado) partes.push('⚠ resultado parcial: a varredura do Chatwoot parou no limite de tempo do Apps Script — chamados mais antigos do período podem estar faltando');
+            if (meta.mensagens_parciais) partes.push('⚠ alguns chamados ficaram sem título/resumo porque a leitura das mensagens parou no limite de tempo');
             return partes.join(' • ');
         }
 
