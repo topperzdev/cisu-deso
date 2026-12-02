@@ -4903,8 +4903,7 @@
                     form.submit();
                     document.body.removeChild(form);
 
-                    alert("Registro enviado pelo formulário oculto. Se a linha não aparecer na planilha, veja o motivo no log de execuções do Apps Script.");
-                    gravado = true;
+                    alert("⚠️ O envio pelo formulário alternativo foi feito, mas NÃO foi possível confirmar a resposta do servidor.\n\nConfira a planilha antes de salvar novamente, para não duplicar o registro.");
                 }
             }
 
