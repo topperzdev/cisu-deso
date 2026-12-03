@@ -1076,14 +1076,14 @@
                         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4 pb-4 border-b border-slate-200">
                             <div>
                                 <h2 class="text-xl font-bold text-slate-900">Montar consulta</h2>
-                                <p class="text-sm text-slate-500 mt-1">Escolha o período e os filtros. O período é obrigatório e vale como filtro principal.</p>
+                                <p class="text-sm text-slate-500 mt-1">Escolha o período, refine com os campos rápidos e consulte. O período é obrigatório.</p>
                             </div>
                             <span class="inline-flex w-fit items-center rounded-full bg-emerald-100 text-emerald-800 px-3 py-1 text-xs font-bold">CONSULTA GUIADA</span>
                         </div>
 
                         <div id="guiaStatus" class="hidden rounded-lg p-4 text-sm border mb-4" role="status" aria-live="polite"></div>
 
-                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
                                 <label for="guiaPeriodo" class="block text-xs font-bold text-slate-700 mb-1">Período *</label>
                                 <select id="guiaPeriodo" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
@@ -1103,33 +1103,54 @@
                                 <label for="guiaDataFim" class="block text-xs font-bold text-slate-700 mb-1">Data final *</label>
                                 <input id="guiaDataFim" type="date" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
                             </div>
-                            <div>
-                                <label for="guiaCampoData" class="block text-xs font-bold text-slate-700 mb-1">Campo de data do período</label>
-                                <select id="guiaCampoData" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white"></select>
-                            </div>
                         </div>
                         <p id="guiaPeriodoAviso" class="hidden text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg p-2 mt-2">O período máximo é de 90 dias (datas inclusivas). Ajuste as datas para continuar.</p>
                         <p class="text-[11px] text-slate-500 mt-2">A consulta varre no máximo 90 dias por vez. As datas inicial e final são inclusivas.</p>
 
-                        <div class="rounded-xl border border-slate-200 p-4 mt-4">
-                            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
-                                <div>
-                                    <h3 class="font-bold text-slate-900 text-sm">Filtros</h3>
-                                    <p class="text-xs text-slate-500">Todos os filtros são combinados com E (o chamado precisa atender a todos). Sem limite de filtros.</p>
-                                </div>
-                                <button type="button" onclick="guiaAdicionarFiltro()" class="bg-slate-700 hover:bg-slate-800 text-white font-bold px-3 py-1.5 rounded-lg text-xs">+ Adicionar filtro</button>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
+                            <div>
+                                <label for="guiaQuickTipo" class="block text-xs font-bold text-slate-700 mb-1">Tipo de ocorrência</label>
+                                <select id="guiaQuickTipo" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                    <option value="">Todos</option>
+                                    <option value="Dúvida/Informação">Dúvida/Informação</option>
+                                    <option value="Parada total">Parada total</option>
+                                    <option value="Redução de Vazão">Redução de Vazão</option>
+                                </select>
                             </div>
-                            <div id="guiaFiltros" class="space-y-2"></div>
+                            <div>
+                                <label for="guiaQuickUnidade" class="block text-xs font-bold text-slate-700 mb-1">Unidade</label>
+                                <input id="guiaQuickUnidade" type="text" placeholder="Ex: ETA RIACHUELO" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                            </div>
+                            <div>
+                                <label for="guiaQuickServico" class="block text-xs font-bold text-slate-700 mb-1">Tipo de serviço</label>
+                                <input id="guiaQuickServico" type="text" placeholder="Ex: RECUPERAÇÃO DE NÍVEL" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                            </div>
                         </div>
 
-                        <details class="rounded-xl border border-slate-200 p-4 mt-4">
-                            <summary class="cursor-pointer text-sm font-bold text-slate-900">Opções de saída <span class="font-normal text-slate-500">— colunas, ordenação e limite</span></summary>
+                        <details id="guiaAvancado" class="rounded-xl border border-slate-200 p-4 mt-4">
+                            <summary class="cursor-pointer text-sm font-bold text-slate-900">Mais filtros e opções <span class="font-normal text-slate-500">— campo de data, filtros, colunas, ordenação e nome</span></summary>
                             <div class="mt-4 space-y-4">
                                 <div>
+                                    <label for="guiaCampoData" class="block text-xs font-bold text-slate-700 mb-1">Campo de data do período</label>
+                                    <select id="guiaCampoData" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white"></select>
+                                </div>
+
+                                <div class="rounded-xl border border-slate-200 p-4">
                                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
                                         <div>
-                                            <h3 class="font-bold text-slate-900 text-sm">Colunas do resultado</h3>
-                                            <p class="text-xs text-slate-500">Padrão: as 9 colunas principais. Marque as colunas que devem aparecer.</p>
+                                            <h3 class="font-bold text-slate-900 text-sm">Filtros</h3>
+                                            <p class="text-xs text-slate-500">Todos os filtros são combinados com E (o chamado precisa atender a todos). Sem limite de filtros.</p>
+                                        </div>
+                                        <button type="button" onclick="guiaAdicionarFiltro()" class="bg-slate-700 hover:bg-slate-800 text-white font-bold px-3 py-1.5 rounded-lg text-xs">+ Adicionar filtro</button>
+                                    </div>
+                                    <div id="guiaFiltros" class="space-y-2"></div>
+                                </div>
+
+                                <div class="rounded-xl border border-slate-200 p-4">
+                                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
+                                        <div>
+                                            <h3 class="font-bold text-slate-900 text-sm">Opções de saída</h3>
+                                            <p class="text-xs text-slate-500">Colunas do resultado, ordenação e limite de linhas.</p>
                                         </div>
                                         <div class="flex flex-wrap gap-2">
                                             <button type="button" onclick="guiaMarcarColunas('padrao')" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-3 py-1.5 rounded-lg text-xs">Padrão</button>
@@ -1137,51 +1158,54 @@
                                         </div>
                                     </div>
                                     <div id="guiaColunas" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-1 max-h-60 overflow-y-auto pr-1"></div>
+                                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
+                                        <div>
+                                            <label for="guiaOrdem" class="block text-xs font-bold text-slate-700 mb-1">Ordenar por</label>
+                                            <select id="guiaOrdem" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white"></select>
+                                        </div>
+                                        <div>
+                                            <label for="guiaDirecao" class="block text-xs font-bold text-slate-700 mb-1">Direção</label>
+                                            <select id="guiaDirecao" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                                <option value="asc">Crescente</option>
+                                                <option value="desc">Decrescente</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label for="guiaLimite" class="block text-xs font-bold text-slate-700 mb-1">Limite de linhas</label>
+                                            <input id="guiaLimite" type="number" min="1" max="5000" value="500" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                        </div>
+                                    </div>
                                 </div>
-                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                                     <div>
-                                        <label for="guiaOrdem" class="block text-xs font-bold text-slate-700 mb-1">Ordenar por</label>
-                                        <select id="guiaOrdem" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white"></select>
+                                        <label for="guiaNome" class="block text-xs font-bold text-slate-700 mb-1">Nome da consulta <span class="font-normal text-slate-500">(obrigatório para salvar)</span></label>
+                                        <input id="guiaNome" type="text" placeholder="Ex: Intermitências em Aracaju — 30 dias" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
                                     </div>
                                     <div>
-                                        <label for="guiaDirecao" class="block text-xs font-bold text-slate-700 mb-1">Direção</label>
-                                        <select id="guiaDirecao" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
-                                            <option value="asc">Crescente</option>
-                                            <option value="desc">Decrescente</option>
-                                        </select>
+                                        <label for="guiaDescricao" class="block text-xs font-bold text-slate-700 mb-1">Descrição (opcional)</label>
+                                        <input id="guiaDescricao" type="text" placeholder="Para que serve esta consulta" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
                                     </div>
-                                    <div>
-                                        <label for="guiaLimite" class="block text-xs font-bold text-slate-700 mb-1">Limite de linhas</label>
-                                        <input id="guiaLimite" type="number" min="1" max="5000" value="500" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
-                                    </div>
+                                </div>
+
+                                <div id="guiaEditingHint" class="hidden flex flex-col sm:flex-row sm:items-center gap-2 text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+                                    <span id="guiaEditingNome"></span>
+                                    <button type="button" onclick="guiaCancelarEdicao()" class="sm:ml-auto bg-white hover:bg-amber-100 border border-amber-300 text-amber-800 font-bold px-3 py-1.5 rounded-lg text-xs">Cancelar edição</button>
+                                </div>
+
+                                <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+                                    <p class="text-[11px] text-slate-500 sm:mr-auto">O nome é obrigatório apenas para salvar. A consulta também pode ser executada sem salvar.</p>
+                                    <button type="button" onclick="guiaSalvar()" id="btnGuiaSalvar" class="bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-bold px-5 py-2.5 rounded-lg text-sm">Salvar consulta</button>
                                 </div>
                             </div>
                         </details>
 
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4">
-                            <div>
-                                <label for="guiaNome" class="block text-xs font-bold text-slate-700 mb-1">Nome da consulta <span class="font-normal text-slate-500">(obrigatório para salvar)</span></label>
-                                <input id="guiaNome" type="text" placeholder="Ex: Intermitências em Aracaju — 30 dias" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
-                            </div>
-                            <div>
-                                <label for="guiaDescricao" class="block text-xs font-bold text-slate-700 mb-1">Descrição (opcional)</label>
-                                <input id="guiaDescricao" type="text" placeholder="Para que serve esta consulta" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
-                            </div>
-                        </div>
-
-                        <div id="guiaEditingHint" class="hidden mt-3 flex flex-col sm:flex-row sm:items-center gap-2 text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
-                            <span id="guiaEditingNome"></span>
-                            <button type="button" onclick="guiaCancelarEdicao()" class="sm:ml-auto bg-white hover:bg-amber-100 border border-amber-300 text-amber-800 font-bold px-3 py-1.5 rounded-lg text-xs">Cancelar edição</button>
-                        </div>
-
                         <div class="flex flex-col sm:flex-row sm:items-center gap-2 mt-4">
-                            <p class="text-[11px] text-slate-500 sm:mr-auto">O nome é obrigatório apenas para salvar. A consulta também pode ser executada sem salvar.</p>
+                            <p class="text-[11px] text-slate-500 sm:mr-auto">Para salvar ou ajustar colunas, abra “Mais filtros e opções”.</p>
                             <button type="button" onclick="guiaLimparFiltros()" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-4 py-2.5 rounded-lg text-sm">Limpar filtros</button>
                             <button type="button" onclick="guiaConsultar()" id="btnGuiaConsultar" class="bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white font-bold px-5 py-2.5 rounded-lg text-sm">Consultar</button>
-                            <button type="button" onclick="guiaSalvar()" id="btnGuiaSalvar" class="bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-bold px-5 py-2.5 rounded-lg text-sm">Salvar consulta</button>
                         </div>
                     </div>
-
                     <!-- CONSULTA GUIADA: MINHAS CONSULTAS SALVAS -->
                     <div class="bg-white rounded-xl shadow-md p-6 border border-slate-200">
                         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
@@ -1208,7 +1232,24 @@
                             <span class="inline-flex w-fit items-center rounded-full bg-emerald-100 text-emerald-800 px-3 py-1 text-xs font-bold">SEM SQL</span>
                         </div>
                         <p class="text-xs text-slate-500 mb-4">As consultas leem os chamados pela API do Chatwoot. O período é obrigatório e vale como filtro principal (data de conclusão ou data da ocorrência, conforme a consulta). Nos relatórios <strong>AGRASE</strong>, você pode escolher se o período vale pela <strong>data de início</strong> ou pela <strong>data de conclusão</strong>.</p>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div class="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto] gap-3 items-end">
+                            <div>
+                                <label for="dbProntaSelect" class="block text-xs font-bold text-slate-700 mb-1">Consulta pronta</label>
+                                <select id="dbProntaSelect" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white" disabled>
+                                    <option value="">Carregando catálogo…</option>
+                                </select>
+                            </div>
+                            <button type="button" onclick="repExecutarPronta()" id="dbProntaExecutar" disabled class="w-full md:w-auto bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white font-bold px-5 py-2.5 rounded-lg text-sm">Executar consulta</button>
+                        </div>
+                        <p id="dbProntaDesc" class="text-xs text-slate-600 mt-2">Selecione uma consulta para ver a descrição.</p>
+                        <div id="dbCriterioWrap" class="hidden mt-3 max-w-xs">
+                            <label for="dbCriterio" class="block text-xs font-bold text-slate-700 mb-1">Critério do período</label>
+                            <select id="dbCriterio" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                <option value="inicio">Iniciadas no período (padrão)</option>
+                                <option value="conclusao">Finalizadas no período (como no banco)</option>
+                            </select>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
                             <div>
                                 <label for="dbDateStart" class="block text-xs font-bold text-slate-700 mb-1">Data inicial</label>
                                 <input id="dbDateStart" type="date" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
@@ -1217,16 +1258,15 @@
                                 <label for="dbDateEnd" class="block text-xs font-bold text-slate-700 mb-1">Data final</label>
                                 <input id="dbDateEnd" type="date" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
                             </div>
-                            <div>
+                            <div id="dbDossieWrap" class="hidden sm:col-span-2">
                                 <label for="dbDossie" class="block text-xs font-bold text-slate-700 mb-1">Nº do chamado (só dossiê)</label>
                                 <input id="dbDossie" type="number" min="1" placeholder="Ex: 3734" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
                             </div>
-                            <div class="flex items-end">
-                                <button type="button" onclick="repAtualizarCatalogo(true)" id="btnDbReload" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold px-4 py-2.5 rounded-lg text-sm">Recarregar catálogo</button>
-                            </div>
                         </div>
-                        <p id="dbCatalogHint" class="text-xs text-slate-500 mt-3">Carregando catálogo de consultas…</p>
-                        <div id="dbReportsList" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 mt-4"></div>
+                        <div class="flex flex-col sm:flex-row sm:items-center gap-2 mt-3">
+                            <p id="dbCatalogHint" class="text-xs text-slate-500 sm:mr-auto">Carregando catálogo de consultas…</p>
+                            <button type="button" onclick="repAtualizarCatalogo(true)" id="btnDbReload" class="w-full sm:w-auto flex-none bg-slate-800 hover:bg-slate-900 text-white font-bold px-4 py-2.5 rounded-lg text-sm">Recarregar catálogo</button>
+                        </div>
                     </div>
 
                     <div id="dbReportStatus" class="hidden rounded-lg p-4 text-sm border" role="status" aria-live="polite"></div>
@@ -3924,19 +3964,68 @@
                 '</div>';
         }
 
-        function repRenderDbReports() {
-            const wrap = document.getElementById('dbReportsList');
-            if (!wrap) return;
+        function repAtualizarPronta() {
+            const sel = document.getElementById('dbProntaSelect');
+            const desc = document.getElementById('dbProntaDesc');
+            const btn = document.getElementById('dbProntaExecutar');
+            const dossie = document.getElementById('dbDossieWrap');
+            const criterio = document.getElementById('dbCriterioWrap');
             const rels = (REP_STATE.catalogo && REP_STATE.catalogo.relatorios) || [];
-            if (!rels.length) { wrap.innerHTML = '<p class="text-sm text-slate-500">Nenhuma consulta disponível no catálogo.</p>'; return; }
+            const id = sel ? sel.value : '';
+            const rel = rels.filter(function (r) { return r.id === id; })[0] || null;
+            if (desc) desc.textContent = rel ? (rel.descricao || 'Sem descrição.') : 'Selecione uma consulta para ver a descrição.';
+            if (dossie) dossie.classList.toggle('hidden', id !== 'dossie');
+            if (criterio) criterio.classList.toggle('hidden', !(rel && rel.criterio_periodo));
+            if (btn) btn.disabled = !rel;
+        }
+
+        function repLigarEventosPronta() {
+            const sel = document.getElementById('dbProntaSelect');
+            if (!sel || sel.dataset.prontaEvento) return;
+            sel.addEventListener('change', repAtualizarPronta);
+            sel.dataset.prontaEvento = '1';
+        }
+
+        function repExecutarPronta() {
+            const sel = document.getElementById('dbProntaSelect');
+            const id = sel ? sel.value : '';
+            if (!id) {
+                repStatus('dbReportStatus', 'Selecione uma consulta pronta para executar.', 'erro');
+                return;
+            }
+            repExecutarBanco(id);
+        }
+
+        function repRenderDbReports() {
+            const sel = document.getElementById('dbProntaSelect');
+            if (!sel) return;
+            const rels = (REP_STATE.catalogo && REP_STATE.catalogo.relatorios) || [];
+            const anterior = sel.value;
+            if (!rels.length) {
+                sel.innerHTML = '<option value="">Nenhuma consulta disponível no catálogo.</option>';
+                sel.value = '';
+                sel.disabled = true;
+                repAtualizarPronta();
+                return;
+            }
             const grupos = {};
             rels.forEach(function (r) { const g = r.grupo || 'Outros'; (grupos[g] = grupos[g] || []).push(r); });
-            wrap.innerHTML = Object.keys(grupos).map(function (g) {
-                return '<div class="md:col-span-2 xl:col-span-3">' +
-                    '<h3 class="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-2">' + repEsc(g) + '</h3>' +
-                    '<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">' + grupos[g].map(repCardRelatorio).join('') + '</div>' +
-                    '</div>';
-            }).join('');
+            const hint = document.getElementById('dbCatalogHint');
+            if (hint) hint.textContent = rels.length + ' consulta(s) pronta(s) • ' + ((REP_STATE.catalogo.campos || []).length) + ' campos no construtor • versão ' + (REP_STATE.catalogo.versao || '—');
+            let html = '<option value="">Selecione uma consulta...</option>';
+            Object.keys(grupos).forEach(function (g) {
+                html += '<optgroup label="' + repEsc(g) + '">' +
+                    grupos[g].map(function (r) {
+                        return '<option value="' + repEsc(r.id) + '">' + repEsc(r.nome) + '</option>';
+                    }).join('') +
+                    '</optgroup>';
+            });
+            sel.innerHTML = html;
+            const existe = rels.some(function (r) { return r.id === anterior; });
+            sel.value = existe ? anterior : '';
+            sel.disabled = false;
+            repLigarEventosPronta();
+            repAtualizarPronta();
         }
 
         function repFmtValor(valor, tipo) {
@@ -4004,8 +4093,8 @@
             const rel = rels.filter(r => r.id === id)[0] || { id: id, nome: id };
             const ini = document.getElementById('dbDateStart').value;
             const fim = document.getElementById('dbDateEnd').value;
-            const seletorCriterio = document.getElementById('dbCriterio_' + id);
-            const criterio = seletorCriterio ? seletorCriterio.value : '';
+            const seletorCriterio = document.getElementById('dbCriterio');
+            const criterio = (rel.criterio_periodo && seletorCriterio) ? seletorCriterio.value : '';
             let conversa = '';
             if (rel.requer_periodo && (!ini || !fim || ini > fim)) {
                 repStatus('dbReportStatus', 'Informe um período válido (data inicial e data final).', 'erro');
@@ -4020,7 +4109,10 @@
             }
             document.getElementById('dbReportResult').classList.add('hidden');
             repStatusOcupado('dbReportStatus', 'Executando “' + (rel.nome || id) + '” no Chatwoot');
-            document.querySelectorAll('#dbReportsList .rep-db-run').forEach(function (b) { b.disabled = true; });
+            const selPronta = document.getElementById('dbProntaSelect');
+            const btnPronta = document.getElementById('dbProntaExecutar');
+            if (selPronta) selPronta.disabled = true;
+            if (btnPronta) btnPronta.disabled = true;
             try {
                 const dados = await repGet('executar_relatorio', { id: id, inicio: ini, fim: fim, conversa: conversa, criterio: criterio });
                 REP_STATE.resultados.db = dados;
@@ -4029,7 +4121,8 @@
             } catch (e) {
                 repStatusParar('dbReportStatus', 'Não foi possível executar a consulta: ' + e.message, 'erro');
             } finally {
-                document.querySelectorAll('#dbReportsList .rep-db-run').forEach(function (b) { b.disabled = false; });
+                if (selPronta && rels.length) selPronta.disabled = false;
+                repAtualizarPronta();
             }
         }
 
@@ -5671,11 +5764,39 @@
             if (!wrap) return;
             wrap.innerHTML = '';
             guiaAdicionarFiltro();
-            repStatus('guiaStatus', 'Filtros removidos. O período, as colunas e o nome foram mantidos.', 'info');
+            ['guiaQuickTipo', 'guiaQuickUnidade', 'guiaQuickServico'].forEach(function (id) {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            });
+            repStatus('guiaStatus', 'Filtros removidos (inclusive os campos rápidos). O período, as colunas e o nome foram mantidos.', 'info');
+        }
+
+        function guiaFiltrosRapidos() {
+            const mapa = [
+                ['guiaQuickTipo', 'tipo_ocorrencia'],
+                ['guiaQuickUnidade', 'unidade'],
+                ['guiaQuickServico', 'tipo_servico']
+            ];
+            const filtros = [];
+            mapa.forEach(function (par) {
+                const el = document.getElementById(par[0]);
+                const valor = el ? String(el.value || '').trim() : '';
+                if (!valor) return;
+                filtros.push({ campo: par[1], op: 'contem', valor: valor });
+            });
+            return filtros;
         }
 
         function guiaColetarDef() {
             const filtros = [];
+            const chaveFiltro = function (f) { return JSON.stringify([f.campo, f.op, f.valor || '', f.valor2 || '']); };
+            const vistos = {};
+            guiaFiltrosRapidos().forEach(function (f) {
+                const k = chaveFiltro(f);
+                if (vistos[k]) return;
+                vistos[k] = true;
+                filtros.push(f);
+            });
             document.querySelectorAll('#guiaFiltros .guia-filtro-row').forEach(function (row) {
                 const campo = row.querySelector('.gf-campo').value;
                 if (!campo) return;
@@ -5696,6 +5817,9 @@
                     if (!valor2) throw new Error('Informe o segundo valor do filtro “' + rotulo + '” (condição “entre”).');
                     f.valor2 = valor2;
                 }
+                const k = chaveFiltro(f);
+                if (vistos[k]) return;
+                vistos[k] = true;
                 filtros.push(f);
             });
             return {
@@ -5804,6 +5928,10 @@
             guiaAplicarPeriodo('30');
             const campoData = document.getElementById('guiaCampoData');
             if (campoData) campoData.value = 'data_conclusao';
+            ['guiaQuickTipo', 'guiaQuickUnidade', 'guiaQuickServico'].forEach(function (id) {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            });
             const filtros = document.getElementById('guiaFiltros');
             if (filtros) { filtros.innerHTML = ''; guiaAdicionarFiltro(); }
             const ordem = document.getElementById('guiaOrdem');
@@ -5865,11 +5993,24 @@
             const periodo = document.getElementById('guiaPeriodo');
             if (periodo) periodo.value = 'personalizado';
 
+            const rapidosPorCampo = { tipo_ocorrencia: 'guiaQuickTipo', unidade: 'guiaQuickUnidade', tipo_servico: 'guiaQuickServico' };
+            Object.keys(rapidosPorCampo).forEach(function (campo) {
+                const el = document.getElementById(rapidosPorCampo[campo]);
+                if (el) el.value = '';
+            });
             const filtros = document.getElementById('guiaFiltros');
             if (filtros) {
                 filtros.innerHTML = '';
-                (d.filtros || []).forEach(function (f) { guiaAdicionarFiltro(f); });
-                if (!(d.filtros || []).length) guiaAdicionarFiltro();
+                (d.filtros || []).forEach(function (f) {
+                    const alvoRapido = rapidosPorCampo[f.campo];
+                    const elRapido = alvoRapido ? document.getElementById(alvoRapido) : null;
+                    if (elRapido && f.op === 'contem' && !f.valor2 && !elRapido.value) {
+                        elRapido.value = f.valor || '';
+                        return;
+                    }
+                    guiaAdicionarFiltro(f);
+                });
+                if (!filtros.querySelector('.guia-filtro-row')) guiaAdicionarFiltro();
             }
 
             if (Array.isArray(d.colunas) && d.colunas.length) guiaDefinirColunas(d.colunas);
@@ -5885,6 +6026,9 @@
             if (direcao) direcao.value = d.direcao === 'desc' ? 'desc' : 'asc';
             const limite = document.getElementById('guiaLimite');
             if (limite) limite.value = d.limite || 500;
+
+            const avancado = document.getElementById('guiaAvancado');
+            if (avancado) avancado.open = true;
 
             guiaAtualizarPeriodoHint();
             guiaAtualizarEdicao();
@@ -5912,18 +6056,28 @@
         function guiaChipsSalva(c) {
             const d = c.definicao || {};
             const chips = [];
-            if (d.tipo === 'sql' || d.sql) chips.push(guiaChip('Modo', 'SQL'));
-            if (d.agrupar) chips.push(guiaChip('Agrupado por', guiaRotuloCampo(d.agrupar)));
-            if (d.metricas && d.metricas.length) chips.push(guiaChip('Métricas', String(d.metricas.length)));
             const filtros = d.filtros || [];
-            filtros.slice(0, 3).forEach(function (f) {
-                chips.push(guiaChip(guiaRotuloCampo(f.campo), guiaFiltroResumo(f)));
+            if (d.tipo === 'sql' || d.sql) chips.push(guiaChip('', 'SQL'));
+            if (filtros.length) chips.push(guiaChip('', filtros.length + (filtros.length === 1 ? ' filtro' : ' filtros')));
+            else if (d.agrupar) chips.push(guiaChip('', 'Agrupada'));
+            return chips.slice(0, 2).join('');
+        }
+
+        function guiaResumoTitulo(c) {
+            const d = c.definicao || {};
+            const partes = [];
+            if (c.descricao) partes.push(c.descricao);
+            if (d.data_inicio && d.data_fim) partes.push('Período: ' + guiaDataBR(d.data_inicio) + ' a ' + guiaDataBR(d.data_fim));
+            else partes.push('Período: não definido');
+            (d.filtros || []).slice(0, 6).forEach(function (f) {
+                partes.push(guiaRotuloCampo(f.campo) + ': ' + guiaFiltroResumo(f));
             });
-            if (filtros.length > 3) chips.push(guiaChip('', '+' + (filtros.length - 3) + ' filtro(s)'));
-            if (d.data_inicio && d.data_fim) chips.push(guiaChip('Período', guiaDataBR(d.data_inicio) + ' a ' + guiaDataBR(d.data_fim)));
-            else chips.push(guiaChip('Período', 'não definido'));
-            if (!chips.length) chips.push(guiaChip('Definição', 'personalizada'));
-            return chips.join('');
+            if ((d.filtros || []).length > 6) partes.push('+' + ((d.filtros || []).length - 6) + ' filtro(s)');
+            if (d.agrupar) partes.push('Agrupado por: ' + guiaRotuloCampo(d.agrupar));
+            if (d.ordem) partes.push('Ordenação: ' + guiaRotuloCampo(d.ordem) + ' ' + (d.direcao === 'desc' ? 'decrescente' : 'crescente'));
+            if (d.limite) partes.push('Limite: ' + d.limite + ' linha(s)');
+            if (d.tipo === 'sql' || d.sql) partes.push('Modo SQL');
+            return partes.join(' • ');
         }
 
         function guiaRenderSalvas() {
@@ -5947,22 +6101,24 @@
                 return;
             }
             wrap.innerHTML = salvas.map(function (c) {
+                const d = c.definicao || {};
                 const desc = c.descricao ? repEsc(c.descricao) : '<span class="text-slate-400">Sem descrição</span>';
-                const atualizado = c.atualizado_em || c.criado_em || '';
-                return '<div class="rounded-xl border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">' +
-                    '<div class="min-w-0">' +
-                        '<div class="flex items-center gap-2 flex-wrap">' +
-                            '<h4 class="font-bold text-slate-900 text-sm">' + repEsc(c.nome) + '</h4>' +
-                            ((c.definicao && (c.definicao.tipo === 'sql' || c.definicao.sql)) ? '<span class="text-[10px] font-bold bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded-full">SQL</span>' : '') +
+                const periodo = (d.data_inicio && d.data_fim)
+                    ? guiaChip('Período', guiaDataBR(d.data_inicio) + ' a ' + guiaDataBR(d.data_fim))
+                    : guiaChip('Período', 'não definido');
+                const resumo = guiaResumoTitulo(c);
+                return '<div class="rounded-lg border border-slate-200 px-3 py-2 flex flex-col sm:flex-row sm:items-center gap-2 hover:bg-slate-50/80"' + (resumo ? ' title="' + repEsc(resumo) + '"' : '') + '>' +
+                    '<div class="min-w-0 flex-1">' +
+                        '<div class="flex items-center gap-2 min-w-0">' +
+                            '<h4 class="font-bold text-slate-900 text-sm truncate">' + repEsc(c.nome) + '</h4>' +
+                            '<span class="flex items-center gap-1.5 flex-none">' + periodo + guiaChipsSalva(c) + '</span>' +
                         '</div>' +
-                        '<p class="text-xs text-slate-600 mt-1">' + desc + '</p>' +
-                        '<div class="flex flex-wrap gap-1.5 mt-2">' + guiaChipsSalva(c) + '</div>' +
-                        (atualizado ? '<p class="text-[10px] text-slate-400 mt-1">Atualizada em ' + guiaDataBR(atualizado) + '</p>' : '') +
+                        '<p class="text-xs text-slate-500 truncate mt-0.5"' + (c.descricao ? ' title="' + repEsc(c.descricao) + '"' : '') + '>' + desc + '</p>' +
                     '</div>' +
-                    '<div class="flex flex-wrap gap-2 flex-none">' +
-                        '<button type="button" onclick="guiaRodarSalva(\'' + repEsc(c.id) + '\')" class="bg-blue-700 hover:bg-blue-800 text-white font-bold px-3 py-2 rounded-lg text-xs">▶ Rodar</button>' +
-                        '<button type="button" onclick="guiaEditar(\'' + repEsc(c.id) + '\')" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-3 py-2 rounded-lg text-xs">Editar</button>' +
-                        '<button type="button" onclick="guiaExcluir(\'' + repEsc(c.id) + '\')" class="bg-red-100 hover:bg-red-200 text-red-700 font-bold px-3 py-2 rounded-lg text-xs">Excluir</button>' +
+                    '<div class="flex flex-wrap gap-1.5 flex-none">' +
+                        '<button type="button" onclick="guiaRodarSalva(\'' + repEsc(c.id) + '\')" class="bg-blue-700 hover:bg-blue-800 text-white font-bold px-2.5 py-1 rounded-md text-[11px]">▶ Rodar</button>' +
+                        '<button type="button" onclick="guiaEditar(\'' + repEsc(c.id) + '\')" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-2.5 py-1 rounded-md text-[11px]">Editar</button>' +
+                        '<button type="button" onclick="guiaExcluir(\'' + repEsc(c.id) + '\')" class="bg-red-100 hover:bg-red-200 text-red-700 font-bold px-2.5 py-1 rounded-md text-[11px]">Excluir</button>' +
                     '</div>' +
                 '</div>';
             }).join('');
