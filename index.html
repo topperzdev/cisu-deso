@@ -1120,7 +1120,9 @@
                             </div>
                             <div>
                                 <label for="guiaQuickServico" class="block text-xs font-bold text-slate-700 mb-1">Tipo de serviço</label>
-                                <input id="guiaQuickServico" type="text" placeholder="Ex: RECUPERAÇÃO DE NÍVEL" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                <select id="guiaQuickServico" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                    <option value="">Todos</option>
+                                </select>
                             </div>
                             <div>
                                 <label for="guiaQuickTipo" class="block text-xs font-bold text-slate-700 mb-1">Tipo de ocorrência</label>
@@ -1135,13 +1137,11 @@
                             </div>
                             <div>
                                 <label for="guiaQuickAbertoPor" class="block text-xs font-bold text-slate-700 mb-1">Aberto por</label>
-                                <input id="guiaQuickAbertoPor" type="text" list="guiaQuickAbertoList" placeholder="Ex: Cliente" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
-                                <datalist id="guiaQuickAbertoList">
-                                    <option value="Cliente"></option>
-                                    <option value="IGUÁ"></option>
-                                    <option value="Operador"></option>
-                                    <option value="DESO"></option>
-                                </datalist>
+                                <select id="guiaQuickAbertoPor" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                    <option value="">Todos</option>
+                                    <option value="cliente,igua">Cliente / IGUÁ</option>
+                                    <option value="operador,deso">Operador / DESO</option>
+                                </select>
                             </div>
                             <div>
                                 <label for="guiaQuickPonto" class="block text-xs font-bold text-slate-700 mb-1">Ponto de entrega</label>
@@ -5776,6 +5776,7 @@
             }
             guiaLigarEventos();
             guiaRenderLocalidade();
+            guiaRenderServicos();
             guiaRenderPontos();
             guiaRenderCampoData();
             guiaRenderOrdem();
@@ -5822,6 +5823,33 @@
                 return '<option value="' + repEsc(c) + '">' + repEsc(c) + '</option>';
             }).join('');
             if (atual && cidades.indexOf(atual) >= 0) sel.value = atual;
+        }
+
+        function guiaRenderServicos() {
+            const sel = document.getElementById('guiaQuickServico');
+            if (!sel) return;
+            const atual = sel.value;
+            const vistos = {};
+            const lista = [];
+            const adicionar = function (valor) {
+                const texto = String(valor == null ? '' : valor).trim();
+                const chave = texto.toLowerCase();
+                if (!texto || vistos[chave]) return;
+                vistos[chave] = true;
+                lista.push(texto);
+            };
+            ((REP_STATE.catalogo && REP_STATE.catalogo.tipos_servico) || []).forEach(adicionar);
+            (typeof dbData !== 'undefined' && Array.isArray(dbData) ? dbData : []).forEach(function (item) {
+                if (!item) return;
+                adicionar(item.especificacao);
+                adicionar(item.tipo_servico);
+            });
+            ['Manutenção Corretiva - Eletromecânica', 'Manutenção Corretiva - Elétrica/Automação', 'Manutenção Corretiva - Redes e Adutoras', 'Manutenção Corretiva - Civil e Infraestrutura da ETA ou UD', 'Manutenção Preventiva - Eletromecânica', 'Manutenção Preventiva - Elétrica/Automação', 'Manutenção Preventiva - Redes e Adutoras', 'Manutenção Preventiva - Civil e Infraestrutura da ETA ou UD', 'Desabastecimento/Instabilidade de Energia Elétrica (Concessionária)', 'Qualidade do Manancial', 'Reservatório com Cap. Máxima ou Risco de Extravasamento', 'Instalação / Manutenção / Substituição de Macromedidor', 'Furto de Cabos e Equipamentos', 'Captação seca ou com baixo nível (Manancial)', 'Ampliação / Interligação / Remanejamento de Rede', 'Recuperação de Nível do Reservatório - Operacional', 'Testes de Operação', 'Falta de Insumo para Tratamento', 'Lavagem de Filtro', 'Lavagem de Decantador (Jateamento)', 'Eficiência Energética', 'Operacional (Iguá)', 'Instalação / Substituição / Manutenção de TAP', 'Abastecimento de Carro Pipa', 'Limpeza na Captação', 'Melhoria do sistema - Eletromecânica, Elétrica e Automação', 'Melhoria do sistema - Redes e Adutoras', 'Melhoria do sistema - Civil e Infraestrutura', 'Rodízio Operacional da Deso', 'Limpeza de Reservatório', 'Manutenção de Equipamento / Vazamento - Produto Químico'].forEach(adicionar);
+            lista.sort(function (a, b) { return a.localeCompare(b, 'pt-BR'); });
+            sel.innerHTML = '<option value="">Todos</option>' + lista.map(function (v) {
+                return '<option value="' + repEsc(v) + '">' + repEsc(v) + '</option>';
+            }).join('');
+            if (atual && lista.some(function (v) { return v === atual; })) sel.value = atual;
         }
 
         function guiaRenderPontos() {
@@ -5882,8 +5910,7 @@
             const mapa = [
                 ['guiaQuickUnidade', 'unidade'],
                 ['guiaQuickServico', 'tipo_servico'],
-                ['guiaQuickTipo', 'tipo_ocorrencia'],
-                ['guiaQuickAbertoPor', 'tipo_contato']
+                ['guiaQuickTipo', 'tipo_ocorrencia']
             ];
             mapa.forEach(function (par) {
                 const el = document.getElementById(par[0]);
@@ -5891,6 +5918,9 @@
                 if (!valor) return;
                 filtros.push({ campo: par[1], op: 'contem', valor: valor });
             });
+            const abertoEl = document.getElementById('guiaQuickAbertoPor');
+            const aberto = abertoEl ? String(abertoEl.value || '').trim() : '';
+            if (aberto) filtros.push({ campo: 'tipo_contato', op: 'em', valor: aberto });
             const pontoEl = document.getElementById('guiaQuickPonto');
             const ponto = pontoEl ? String(pontoEl.value || '').trim() : '';
             if (ponto) {
@@ -6110,7 +6140,7 @@
             const periodo = document.getElementById('guiaPeriodo');
             if (periodo) periodo.value = 'personalizado';
 
-            const rapidosPorCampo = { tipo_ocorrencia: 'guiaQuickTipo', unidade: 'guiaQuickUnidade', tipo_servico: 'guiaQuickServico', tipo_contato: 'guiaQuickAbertoPor' };
+            const rapidosPorCampo = { tipo_ocorrencia: 'guiaQuickTipo', unidade: 'guiaQuickUnidade', tipo_servico: 'guiaQuickServico' };
             ['guiaQuickLocalidade', 'guiaQuickUnidade', 'guiaQuickServico', 'guiaQuickTipo', 'guiaQuickAbertoPor', 'guiaQuickPonto'].forEach(function (id) {
                 const el = document.getElementById(id);
                 if (el) el.value = '';
@@ -6143,9 +6173,25 @@
                             return;
                         }
                     }
+                    if (f.campo === 'tipo_contato' && !f.valor2 && f.valor) {
+                        const elAberto = document.getElementById('guiaQuickAbertoPor');
+                        const normal = String(f.valor).toLowerCase();
+                        const par = (normal.indexOf('cliente') >= 0 || normal.indexOf('igua') >= 0 || normal.indexOf('iguá') >= 0)
+                            ? 'cliente,igua'
+                            : ((normal.indexOf('operador') >= 0 || normal.indexOf('deso') >= 0) ? 'operador,deso' : '');
+                        const operadores = ['em', 'contem', 'igual'];
+                        if (elAberto && !elAberto.value && par && operadores.indexOf(f.op) >= 0) {
+                            elAberto.value = par;
+                            return;
+                        }
+                    }
                     const alvoRapido = rapidosPorCampo[f.campo];
                     const elRapido = alvoRapido ? document.getElementById(alvoRapido) : null;
                     if (elRapido && f.op === 'contem' && !f.valor2 && !elRapido.value) {
+                        if (elRapido.tagName === 'SELECT' && !Array.prototype.some.call(elRapido.options, function (o) { return o.value === f.valor; })) {
+                            guiaAdicionarFiltro(f);
+                            return;
+                        }
                         elRapido.value = f.valor || '';
                         return;
                     }
@@ -6774,6 +6820,7 @@
                 if (!dados.encontrado) throw new Error(dados.erro || 'A planilha não retornou os registros.');
                 dashRegistros = Array.isArray(dados.linhas) ? dados.linhas : [];
                 dbData = dashRegistros.slice();
+                if (typeof guiaRenderServicos === 'function') guiaRenderServicos();
                 dashCarregado = true;
                 renderTable();
                 renderDashboard();
