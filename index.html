@@ -1107,14 +1107,11 @@
                         <p id="guiaPeriodoAviso" class="hidden text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg p-2 mt-2">O período máximo é de 90 dias (datas inclusivas). Ajuste as datas para continuar.</p>
                         <p class="text-[11px] text-slate-500 mt-2">A consulta varre no máximo 90 dias por vez. As datas inicial e final são inclusivas.</p>
 
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">
                             <div>
-                                <label for="guiaQuickTipo" class="block text-xs font-bold text-slate-700 mb-1">Tipo de ocorrência</label>
-                                <select id="guiaQuickTipo" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
-                                    <option value="">Todos</option>
-                                    <option value="Dúvida/Informação">Dúvida/Informação</option>
-                                    <option value="Parada total">Parada total</option>
-                                    <option value="Redução de Vazão">Redução de Vazão</option>
+                                <label for="guiaQuickLocalidade" class="block text-xs font-bold text-slate-700 mb-1">Localidade</label>
+                                <select id="guiaQuickLocalidade" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                    <option value="">Todas</option>
                                 </select>
                             </div>
                             <div>
@@ -1124,6 +1121,33 @@
                             <div>
                                 <label for="guiaQuickServico" class="block text-xs font-bold text-slate-700 mb-1">Tipo de serviço</label>
                                 <input id="guiaQuickServico" type="text" placeholder="Ex: RECUPERAÇÃO DE NÍVEL" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                            </div>
+                            <div>
+                                <label for="guiaQuickTipo" class="block text-xs font-bold text-slate-700 mb-1">Tipo de ocorrência</label>
+                                <input id="guiaQuickTipo" type="text" list="guiaQuickTipoList" placeholder="Ex: Intermitência" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                <datalist id="guiaQuickTipoList">
+                                    <option value="Intermitência"></option>
+                                    <option value="Dúvida/Informação"></option>
+                                    <option value="Parada total"></option>
+                                    <option value="Redução de Vazão"></option>
+                                    <option value="Desabastecimento"></option>
+                                </datalist>
+                            </div>
+                            <div>
+                                <label for="guiaQuickAbertoPor" class="block text-xs font-bold text-slate-700 mb-1">Aberto por</label>
+                                <input id="guiaQuickAbertoPor" type="text" list="guiaQuickAbertoList" placeholder="Ex: Cliente" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                <datalist id="guiaQuickAbertoList">
+                                    <option value="Cliente"></option>
+                                    <option value="IGUÁ"></option>
+                                    <option value="Operador"></option>
+                                    <option value="DESO"></option>
+                                </datalist>
+                            </div>
+                            <div>
+                                <label for="guiaQuickPonto" class="block text-xs font-bold text-slate-700 mb-1">Ponto de entrega</label>
+                                <select id="guiaQuickPonto" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                    <option value="">Todos</option>
+                                </select>
                             </div>
                         </div>
 
@@ -3036,6 +3060,8 @@
                 if (result && result.encontrado && Array.isArray(result.unidades) && result.unidades.length) {
                     PONTOS_ENTREGA_BASE = result.unidades.map(u => ({ u: String(u.u || ''), m: String(u.m || ''), ids: Array.isArray(u.ids) ? u.ids.map(String) : [] }));
                     montarBlocoPontosFormulario({ resetar: false });
+                    if (typeof guiaRenderLocalidade === 'function') guiaRenderLocalidade();
+                    if (typeof guiaRenderPontos === 'function') guiaRenderPontos();
                 }
             } catch (err) {
                 // Sem a ação no Apps Script (restrição da implantação atual): segue com a lista embutida acima.
@@ -5749,6 +5775,8 @@
                 guiaAplicarPeriodo('30');
             }
             guiaLigarEventos();
+            guiaRenderLocalidade();
+            guiaRenderPontos();
             guiaRenderCampoData();
             guiaRenderOrdem();
             guiaRenderColunas();
@@ -5764,26 +5792,111 @@
             if (!wrap) return;
             wrap.innerHTML = '';
             guiaAdicionarFiltro();
-            ['guiaQuickTipo', 'guiaQuickUnidade', 'guiaQuickServico'].forEach(function (id) {
+            ['guiaQuickLocalidade', 'guiaQuickUnidade', 'guiaQuickServico', 'guiaQuickTipo', 'guiaQuickAbertoPor', 'guiaQuickPonto'].forEach(function (id) {
                 const el = document.getElementById(id);
                 if (el) el.value = '';
             });
             repStatus('guiaStatus', 'Filtros removidos (inclusive os campos rápidos). O período, as colunas e o nome foram mantidos.', 'info');
         }
 
+        function guiaMapaLocalidades() {
+            const mapa = {};
+            const base = (typeof PONTOS_ENTREGA_BASE !== 'undefined' && PONTOS_ENTREGA_BASE) || [];
+            base.forEach(function (p) {
+                const cidade = String(p.m || '').trim();
+                const unidade = String(p.u || '').trim();
+                if (!cidade || !unidade) return;
+                if (!mapa[cidade]) mapa[cidade] = [];
+                if (mapa[cidade].indexOf(unidade) < 0) mapa[cidade].push(unidade);
+            });
+            return mapa;
+        }
+
+        function guiaRenderLocalidade() {
+            const sel = document.getElementById('guiaQuickLocalidade');
+            if (!sel) return;
+            const atual = sel.value;
+            const mapa = guiaMapaLocalidades();
+            const cidades = Object.keys(mapa).sort(function (a, b) { return a.localeCompare(b, 'pt-BR'); });
+            sel.innerHTML = '<option value="">Todas</option>' + cidades.map(function (c) {
+                return '<option value="' + repEsc(c) + '">' + repEsc(c) + '</option>';
+            }).join('');
+            if (atual && cidades.indexOf(atual) >= 0) sel.value = atual;
+        }
+
+        function guiaRenderPontos() {
+            const sel = document.getElementById('guiaQuickPonto');
+            if (!sel) return;
+            const atual = sel.value;
+            const base = (typeof PONTOS_ENTREGA_BASE !== 'undefined' && PONTOS_ENTREGA_BASE) || [];
+            const grupos = {};
+            base.forEach(function (p) {
+                const unidade = String(p.u || '').trim();
+                const cidade = String(p.m || '').trim();
+                if (!unidade) return;
+                const chave = unidade + (cidade ? ' — ' + cidade : '');
+                if (!grupos[chave]) grupos[chave] = [];
+                (p.ids || []).forEach(function (id) {
+                    const texto = String(id || '').trim();
+                    if (texto && grupos[chave].indexOf(texto) < 0) grupos[chave].push(texto);
+                });
+            });
+            const chaves = Object.keys(grupos).sort(function (a, b) { return a.localeCompare(b, 'pt-BR'); });
+            let html = '<option value="">Todos</option>';
+            chaves.forEach(function (chave) {
+                const ids = grupos[chave].slice().sort(function (a, b) { return a.localeCompare(b, 'pt-BR'); });
+                if (!ids.length) return;
+                html += '<optgroup label="' + repEsc(chave) + '">';
+                ids.forEach(function (id) {
+                    html += '<option value="' + repEsc(id) + '">' + repEsc(id) + '</option>';
+                });
+                html += '</optgroup>';
+            });
+            sel.innerHTML = html;
+            const existe = Array.prototype.some.call(sel.options, function (o) { return o.value === atual; });
+            if (atual && existe) sel.value = atual;
+        }
+
+        function guiaCodigoPonto(valor) {
+            return String(valor || '').split(' (')[0].trim();
+        }
+
+        function guiaCidadeDasUnidades(valor) {
+            const alvo = String(valor || '').split(/[;,]/).map(function (s) { return s.trim(); }).filter(Boolean).sort().join('|');
+            if (!alvo) return '';
+            const mapa = guiaMapaLocalidades();
+            const cidades = Object.keys(mapa);
+            for (var i = 0; i < cidades.length; i++) {
+                if (mapa[cidades[i]].slice().sort().join('|') === alvo) return cidades[i];
+            }
+            return '';
+        }
+
         function guiaFiltrosRapidos() {
-            const mapa = [
-                ['guiaQuickTipo', 'tipo_ocorrencia'],
-                ['guiaQuickUnidade', 'unidade'],
-                ['guiaQuickServico', 'tipo_servico']
-            ];
             const filtros = [];
+            const cidade = String((document.getElementById('guiaQuickLocalidade') || {}).value || '').trim();
+            if (cidade) {
+                const unidades = guiaMapaLocalidades()[cidade] || [];
+                if (unidades.length) filtros.push({ campo: 'unidade', op: 'em', valor: unidades.join(',') });
+            }
+            const mapa = [
+                ['guiaQuickUnidade', 'unidade'],
+                ['guiaQuickServico', 'tipo_servico'],
+                ['guiaQuickTipo', 'tipo_ocorrencia'],
+                ['guiaQuickAbertoPor', 'tipo_contato']
+            ];
             mapa.forEach(function (par) {
                 const el = document.getElementById(par[0]);
                 const valor = el ? String(el.value || '').trim() : '';
                 if (!valor) return;
                 filtros.push({ campo: par[1], op: 'contem', valor: valor });
             });
+            const pontoEl = document.getElementById('guiaQuickPonto');
+            const ponto = pontoEl ? String(pontoEl.value || '').trim() : '';
+            if (ponto) {
+                const codigo = guiaCodigoPonto(ponto);
+                if (codigo) filtros.push({ campo: 'pe_afetado', op: 'contem', valor: codigo });
+            }
             return filtros;
         }
 
@@ -5838,6 +5951,10 @@
 
         function guiaValidar(def) {
             if (!repCampos().length) return 'O catálogo de campos ainda não carregou. Aguarde alguns segundos e tente novamente.';
+            const pontoEl = document.getElementById('guiaQuickPonto');
+            if (pontoEl && pontoEl.value && !repCampos().some(function (c) { return c.campo === 'pe_afetado'; })) {
+                return 'O filtro por ponto de entrega precisa do Relatorios_1.3.1.gs atualizado no Apps Script e reimplantado.';
+            }
             if (!def.data_inicio || !def.data_fim) return 'Informe a data inicial e a data final.';
             const dias = guiaDiffDias(def.data_inicio, def.data_fim);
             if (dias === null) return 'Informe datas válidas para o período.';
@@ -5928,7 +6045,7 @@
             guiaAplicarPeriodo('30');
             const campoData = document.getElementById('guiaCampoData');
             if (campoData) campoData.value = 'data_conclusao';
-            ['guiaQuickTipo', 'guiaQuickUnidade', 'guiaQuickServico'].forEach(function (id) {
+            ['guiaQuickLocalidade', 'guiaQuickUnidade', 'guiaQuickServico', 'guiaQuickTipo', 'guiaQuickAbertoPor', 'guiaQuickPonto'].forEach(function (id) {
                 const el = document.getElementById(id);
                 if (el) el.value = '';
             });
@@ -5993,15 +6110,39 @@
             const periodo = document.getElementById('guiaPeriodo');
             if (periodo) periodo.value = 'personalizado';
 
-            const rapidosPorCampo = { tipo_ocorrencia: 'guiaQuickTipo', unidade: 'guiaQuickUnidade', tipo_servico: 'guiaQuickServico' };
-            Object.keys(rapidosPorCampo).forEach(function (campo) {
-                const el = document.getElementById(rapidosPorCampo[campo]);
+            const rapidosPorCampo = { tipo_ocorrencia: 'guiaQuickTipo', unidade: 'guiaQuickUnidade', tipo_servico: 'guiaQuickServico', tipo_contato: 'guiaQuickAbertoPor' };
+            ['guiaQuickLocalidade', 'guiaQuickUnidade', 'guiaQuickServico', 'guiaQuickTipo', 'guiaQuickAbertoPor', 'guiaQuickPonto'].forEach(function (id) {
+                const el = document.getElementById(id);
                 if (el) el.value = '';
             });
             const filtros = document.getElementById('guiaFiltros');
             if (filtros) {
                 filtros.innerHTML = '';
                 (d.filtros || []).forEach(function (f) {
+                    if (f.campo === 'unidade' && f.op === 'em' && !f.valor2 && f.valor) {
+                        const cidade = guiaCidadeDasUnidades(f.valor);
+                        const elCidade = document.getElementById('guiaQuickLocalidade');
+                        const temOpcao = elCidade && Array.prototype.some.call(elCidade.options, function (o) { return o.value === cidade; });
+                        if (cidade && elCidade && !elCidade.value && temOpcao) {
+                            elCidade.value = cidade;
+                            return;
+                        }
+                    }
+                    if (f.campo === 'pe_afetado' && f.op === 'contem' && !f.valor2 && f.valor) {
+                        const elPonto = document.getElementById('guiaQuickPonto');
+                        const codigo = String(f.valor).trim();
+                        let alvo = '';
+                        if (elPonto) {
+                            Array.prototype.some.call(elPonto.options, function (o) {
+                                if (o.value && guiaCodigoPonto(o.value) === codigo) { alvo = o.value; return true; }
+                                return false;
+                            });
+                        }
+                        if (alvo && elPonto && !elPonto.value) {
+                            elPonto.value = alvo;
+                            return;
+                        }
+                    }
                     const alvoRapido = rapidosPorCampo[f.campo];
                     const elRapido = alvoRapido ? document.getElementById(alvoRapido) : null;
                     if (elRapido && f.op === 'contem' && !f.valor2 && !elRapido.value) {
