@@ -1071,6 +1071,134 @@
                 </div><!-- /rep-sub-prontos -->
 
                 <div id="rep-sub-banco" class="hidden space-y-6">
+                    <!-- CONSULTA GUIADA: MONTAR CONSULTA -->
+                    <div id="guiaForm" class="bg-white rounded-xl shadow-md p-6 border border-slate-200">
+                        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4 pb-4 border-b border-slate-200">
+                            <div>
+                                <h2 class="text-xl font-bold text-slate-900">Montar consulta</h2>
+                                <p class="text-sm text-slate-500 mt-1">Escolha o período e os filtros. O período é obrigatório e vale como filtro principal.</p>
+                            </div>
+                            <span class="inline-flex w-fit items-center rounded-full bg-emerald-100 text-emerald-800 px-3 py-1 text-xs font-bold">CONSULTA GUIADA</span>
+                        </div>
+
+                        <div id="guiaStatus" class="hidden rounded-lg p-4 text-sm border mb-4" role="status" aria-live="polite"></div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <div>
+                                <label for="guiaPeriodo" class="block text-xs font-bold text-slate-700 mb-1">Período *</label>
+                                <select id="guiaPeriodo" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                    <option value="7">Últimos 7 dias</option>
+                                    <option value="30" selected>Últimos 30 dias</option>
+                                    <option value="90">Últimos 90 dias</option>
+                                    <option value="mes">Mês atual</option>
+                                    <option value="personalizado">Personalizado…</option>
+                                </select>
+                                <p id="guiaPeriodoHint" class="text-[11px] text-slate-500 mt-1"></p>
+                            </div>
+                            <div>
+                                <label for="guiaDataInicio" class="block text-xs font-bold text-slate-700 mb-1">Data inicial *</label>
+                                <input id="guiaDataInicio" type="date" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                            </div>
+                            <div>
+                                <label for="guiaDataFim" class="block text-xs font-bold text-slate-700 mb-1">Data final *</label>
+                                <input id="guiaDataFim" type="date" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                            </div>
+                            <div>
+                                <label for="guiaCampoData" class="block text-xs font-bold text-slate-700 mb-1">Campo de data do período</label>
+                                <select id="guiaCampoData" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white"></select>
+                            </div>
+                        </div>
+                        <p id="guiaPeriodoAviso" class="hidden text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg p-2 mt-2">O período máximo é de 90 dias (datas inclusivas). Ajuste as datas para continuar.</p>
+                        <p class="text-[11px] text-slate-500 mt-2">A consulta varre no máximo 90 dias por vez. As datas inicial e final são inclusivas.</p>
+
+                        <div class="rounded-xl border border-slate-200 p-4 mt-4">
+                            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
+                                <div>
+                                    <h3 class="font-bold text-slate-900 text-sm">Filtros</h3>
+                                    <p class="text-xs text-slate-500">Todos os filtros são combinados com E (o chamado precisa atender a todos). Sem limite de filtros.</p>
+                                </div>
+                                <button type="button" onclick="guiaAdicionarFiltro()" class="bg-slate-700 hover:bg-slate-800 text-white font-bold px-3 py-1.5 rounded-lg text-xs">+ Adicionar filtro</button>
+                            </div>
+                            <div id="guiaFiltros" class="space-y-2"></div>
+                        </div>
+
+                        <details class="rounded-xl border border-slate-200 p-4 mt-4">
+                            <summary class="cursor-pointer text-sm font-bold text-slate-900">Opções de saída <span class="font-normal text-slate-500">— colunas, ordenação e limite</span></summary>
+                            <div class="mt-4 space-y-4">
+                                <div>
+                                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
+                                        <div>
+                                            <h3 class="font-bold text-slate-900 text-sm">Colunas do resultado</h3>
+                                            <p class="text-xs text-slate-500">Padrão: as 9 colunas principais. Marque as colunas que devem aparecer.</p>
+                                        </div>
+                                        <div class="flex flex-wrap gap-2">
+                                            <button type="button" onclick="guiaMarcarColunas('padrao')" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-3 py-1.5 rounded-lg text-xs">Padrão</button>
+                                            <button type="button" onclick="guiaMarcarColunas('todas')" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-3 py-1.5 rounded-lg text-xs">Todas</button>
+                                        </div>
+                                    </div>
+                                    <div id="guiaColunas" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-1 max-h-60 overflow-y-auto pr-1"></div>
+                                </div>
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                    <div>
+                                        <label for="guiaOrdem" class="block text-xs font-bold text-slate-700 mb-1">Ordenar por</label>
+                                        <select id="guiaOrdem" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white"></select>
+                                    </div>
+                                    <div>
+                                        <label for="guiaDirecao" class="block text-xs font-bold text-slate-700 mb-1">Direção</label>
+                                        <select id="guiaDirecao" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                            <option value="asc">Crescente</option>
+                                            <option value="desc">Decrescente</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label for="guiaLimite" class="block text-xs font-bold text-slate-700 mb-1">Limite de linhas</label>
+                                        <input id="guiaLimite" type="number" min="1" max="5000" value="500" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                    </div>
+                                </div>
+                            </div>
+                        </details>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4">
+                            <div>
+                                <label for="guiaNome" class="block text-xs font-bold text-slate-700 mb-1">Nome da consulta <span class="font-normal text-slate-500">(obrigatório para salvar)</span></label>
+                                <input id="guiaNome" type="text" placeholder="Ex: Intermitências em Aracaju — 30 dias" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                            </div>
+                            <div>
+                                <label for="guiaDescricao" class="block text-xs font-bold text-slate-700 mb-1">Descrição (opcional)</label>
+                                <input id="guiaDescricao" type="text" placeholder="Para que serve esta consulta" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                            </div>
+                        </div>
+
+                        <div id="guiaEditingHint" class="hidden mt-3 flex flex-col sm:flex-row sm:items-center gap-2 text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+                            <span id="guiaEditingNome"></span>
+                            <button type="button" onclick="guiaCancelarEdicao()" class="sm:ml-auto bg-white hover:bg-amber-100 border border-amber-300 text-amber-800 font-bold px-3 py-1.5 rounded-lg text-xs">Cancelar edição</button>
+                        </div>
+
+                        <div class="flex flex-col sm:flex-row sm:items-center gap-2 mt-4">
+                            <p class="text-[11px] text-slate-500 sm:mr-auto">O nome é obrigatório apenas para salvar. A consulta também pode ser executada sem salvar.</p>
+                            <button type="button" onclick="guiaLimparFiltros()" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-4 py-2.5 rounded-lg text-sm">Limpar filtros</button>
+                            <button type="button" onclick="guiaConsultar()" id="btnGuiaConsultar" class="bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white font-bold px-5 py-2.5 rounded-lg text-sm">Consultar</button>
+                            <button type="button" onclick="guiaSalvar()" id="btnGuiaSalvar" class="bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-bold px-5 py-2.5 rounded-lg text-sm">Salvar consulta</button>
+                        </div>
+                    </div>
+
+                    <!-- CONSULTA GUIADA: MINHAS CONSULTAS SALVAS -->
+                    <div class="bg-white rounded-xl shadow-md p-6 border border-slate-200">
+                        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
+                            <div>
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <h2 class="text-xl font-bold text-slate-900">Minhas consultas salvas</h2>
+                                    <span id="guiaSavedCount" class="inline-flex items-center rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-xs font-bold">0</span>
+                                </div>
+                                <p class="text-sm text-slate-500 mt-1">Ficam salvas para reutilizar. Nada é apagado.</p>
+                            </div>
+                            <button type="button" onclick="repAtualizarCatalogo(true)" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-3 py-1.5 rounded-lg text-xs">Atualizar lista</button>
+                        </div>
+                        <div id="guiaSavedList" class="space-y-2">
+                            <p class="text-sm text-slate-500">Carregando consultas salvas…</p>
+                        </div>
+                    </div>
+
                     <div class="bg-white rounded-xl shadow-md p-6 border border-slate-200">
                         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-2">
                             <div>
@@ -2033,10 +2161,30 @@
                 REP_STATE.inicializado = false;
                 REP_STATE.resultados = { db: null, builder: null };
                 REP_STATE.subAtual = 'prontos';
-                ['dbReportsList', 'dbReportBlocks', 'builderResultBlocks', 'savedQueriesList'].forEach(function (id) {
+                REP_STATE.editando = '';
+                REP_STATE.guiaEditando = '';
+                REP_STATE.guiaInicializado = false;
+                ['dbReportsList', 'dbReportBlocks', 'builderResultBlocks', 'savedQueriesList', 'guiaSavedList', 'guiaFiltros'].forEach(function (id) {
                     const el = document.getElementById(id);
                     if (el) el.innerHTML = '';
                 });
+                ['guiaNome', 'guiaDescricao'].forEach(function (id) {
+                    const el = document.getElementById(id);
+                    if (el) el.value = '';
+                });
+                const guiaStatus = document.getElementById('guiaStatus');
+                if (guiaStatus) { guiaStatus.classList.add('hidden'); guiaStatus.textContent = ''; }
+                const guiaHint = document.getElementById('guiaEditingHint');
+                if (guiaHint) guiaHint.classList.add('hidden');
+                const guiaBtn = document.getElementById('btnGuiaSalvar');
+                if (guiaBtn) guiaBtn.textContent = 'Salvar consulta';
+                const guiaCols = document.getElementById('guiaColunas');
+                if (guiaCols) {
+                    guiaCols.innerHTML = '';
+                    guiaCols.dataset.pronto = '';
+                }
+                const guiaCount = document.getElementById('guiaSavedCount');
+                if (guiaCount) guiaCount.textContent = '0';
             } catch (e) { /* tela de relatórios ainda não inicializada */ }
         }
 
@@ -3566,9 +3714,19 @@
             inicializado: false,
             subAtual: 'prontos',
             modoBuilder: 'visual',
+            guiaEditando: '',
+            guiaInicializado: false,
             timers: {}
         };
         const REP_COLUNAS_PADRAO = ['protocolo', 'status', 'tipo_ocorrencia', 'gerencia', 'unidade', 'data_inicio', 'data_conclusao', 'duracao', 'responsabilidade'];
+        const REP_GUIA_CAMPOS_DATA = [
+            { campo: 'data_conclusao', rotulo: 'Data de finalização' },
+            { campo: 'data_inicio', rotulo: 'Data de início' },
+            { campo: 'data_retorno', rotulo: 'Data prevista de retorno' },
+            { campo: 'data_ocorrencia', rotulo: 'Data da ocorrência' }
+        ];
+        const REP_GUIA_MAX_DIAS = 90;
+        const REP_GUIA_LIMITE_MAX = 5000;
 
         function repEsc(valor) {
             return String(valor ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -3697,6 +3855,7 @@
             });
             REP_STATE.subAtual = nome;
             if (nome === 'banco' || nome === 'builder') repIniciar();
+            if (nome === 'banco') guiaIniciar();
         }
 
         function repIniciar() {
@@ -3709,6 +3868,7 @@
                 ['dbDateEnd', 'builderDateEnd'].forEach(function (id) { const el = document.getElementById(id); if (el && !el.value) el.value = iso(hoje); });
             }
             repAtualizarCatalogo(false);
+            guiaIniciar();
         }
 
         async function repAtualizarCatalogo(forcar) {
@@ -3723,6 +3883,12 @@
             } catch (e) {
                 if (hint) hint.textContent = 'Não foi possível carregar o catálogo: ' + e.message;
                 repStatus('dbReportStatus', 'Não foi possível carregar o catálogo de consultas: ' + e.message, 'erro');
+                if (!REP_STATE.catalogo) {
+                    const guiaSalvas = document.getElementById('guiaSavedList');
+                    if (guiaSalvas) {
+                        guiaSalvas.innerHTML = '<div class="rounded-xl border border-red-200 bg-red-50 p-4"><p class="text-sm font-bold text-red-800">Não foi possível carregar as consultas salvas.</p><p class="text-xs text-red-700 mt-1">' + repEsc(e.message) + '</p></div>';
+                    }
+                }
             }
         }
 
@@ -3730,6 +3896,7 @@
             repRenderDbReports();
             builderRenderSalvas();
             repIniciarBuilder();
+            guiaIniciar();
         }
 
         function repCardRelatorio(r) {
@@ -4582,7 +4749,8 @@
             return repOperadores().filter(function (o) {
                 return !tipo || (o.tipos || []).indexOf(tipo) >= 0;
             }).map(function (o) {
-                return '<option value="' + o.id + '"' + (o.id === selecionado ? ' selected' : '') + '>' + repEsc(o.rotulo) + '</option>';
+                const id = o.id || o.op || '';
+                return '<option value="' + repEsc(id) + '"' + (id === selecionado ? ' selected' : '') + '>' + repEsc(o.rotulo) + '</option>';
             }).join('');
         }
 
@@ -4920,7 +5088,7 @@
                     (ehSql ? '<span class="text-[10px] font-bold bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded-full">SQL</span>' : '') +
                     '</div>' +
                     '<p class="text-xs text-slate-600">' + repEsc(c.descricao || 'Sem descrição') + '</p>' +
-                    '<p class="text-[11px] text-slate-400 mt-1">Atualizada em ' + repEsc(c.atualizado_em || c.criado_em || '—') + '</p></div>' +
+                    '<p class="text-[11px] text-slate-400 mt-1">Atualizada em ' + guiaDataBR(c.atualizado_em || c.criado_em || '-') + '</p></div>' +
                     '<div class="flex flex-wrap gap-2">' +
                     '<button type="button" onclick="repExecutarSalva(\'' + repEsc(c.id) + '\')" class="bg-blue-700 hover:bg-blue-800 text-white font-bold px-3 py-2 rounded-lg text-xs">Executar</button>' +
                     '<button type="button" onclick="builderEditar(\'' + repEsc(c.id) + '\')" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-3 py-2 rounded-lg text-xs">Carregar</button>' +
@@ -5130,6 +5298,7 @@
             try {
                 await repPost('excluir_consulta', { id: id });
                 if (REP_STATE.editando === id) { REP_STATE.editando = ''; const hint = document.getElementById('builderEditingHint'); if (hint) hint.classList.add('hidden'); }
+                if (REP_STATE.guiaEditando === id) guiaLimparFormulario();
                 repStatusParar('builderStatus', 'Consulta excluída.', 'sucesso');
                 await repAtualizarCatalogo(true);
             } catch (e) {
@@ -5153,6 +5322,723 @@
                 repStatusParar('builderStatus', 'Consulta “' + c.nome + '” concluída: ' + repContarLinhas(dados) + ' linha(s).', 'sucesso');
             } catch (e) {
                 repStatusParar('builderStatus', 'Não foi possível executar a consulta salva: ' + e.message, 'erro');
+            }
+        }
+
+        // ==========================================================
+        // CONSULTA GUIADA — MONTAR CONSULTA + MINHAS CONSULTAS SALVAS
+        // ==========================================================
+        function guiaISO(d) {
+            return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        }
+
+        function guiaSomarDias(base, dias) {
+            return new Date(base.getFullYear(), base.getMonth(), base.getDate() + dias);
+        }
+
+        function guiaParseISO(iso) {
+            const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+            if (!m) return null;
+            const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+            if (d.getUTCFullYear() !== Number(m[1]) || d.getUTCMonth() !== Number(m[2]) - 1 || d.getUTCDate() !== Number(m[3])) return null;
+            return d;
+        }
+
+        // Conta os dias com as duas pontas incluídas (01/01 a 31/01 = 31 dias).
+        function guiaDiffDias(ini, fim) {
+            const a = guiaParseISO(ini);
+            const b = guiaParseISO(fim);
+            if (!a || !b) return null;
+            return Math.round((b.getTime() - a.getTime()) / 86400000) + 1;
+        }
+
+        function guiaDataBR(iso) {
+            const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+            return m ? m[3] + '/' + m[2] + '/' + m[1] : String(iso || '');
+        }
+
+        function guiaCampoInfo(campo) {
+            return repCampos().filter(function (c) { return c.campo === campo; })[0] || null;
+        }
+
+        function guiaTipoCampo(campo) {
+            const c = guiaCampoInfo(campo);
+            return c ? c.tipo : '';
+        }
+
+        function guiaRotuloCampo(campo) {
+            const c = guiaCampoInfo(campo);
+            return c ? c.rotulo : (campo || '');
+        }
+
+        function guiaOperadorInfo(op) {
+            return repOperadores().filter(function (o) { return guiaOpId(o) === op; })[0] || null;
+        }
+
+        function guiaRotuloOperador(op) {
+            const o = guiaOperadorInfo(op);
+            return o ? o.rotulo : (op || '');
+        }
+
+        function guiaOpId(o) {
+            return o.id || o.op || '';
+        }
+
+        function guiaFmtValorFiltro(valor, tipo) {
+            if (valor === null || valor === undefined || valor === '') return '';
+            if (tipo === 'data') return guiaDataBR(valor);
+            return String(valor);
+        }
+
+        function guiaPeriodoOk(ini, fim) {
+            const dias = guiaDiffDias(ini, fim);
+            return dias !== null && dias >= 1 && dias <= REP_GUIA_MAX_DIAS;
+        }
+
+        function guiaAplicarPeriodo(valor) {
+            const ini = document.getElementById('guiaDataInicio');
+            const fim = document.getElementById('guiaDataFim');
+            if (!ini || !fim) return;
+            if (valor === 'personalizado') { guiaAtualizarPeriodoHint(); return; }
+            const hoje = new Date();
+            const dFim = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+            let dIni = null;
+            if (valor === '7') dIni = guiaSomarDias(dFim, -6);
+            else if (valor === '30') dIni = guiaSomarDias(dFim, -29);
+            else if (valor === '90') dIni = guiaSomarDias(dFim, -89);
+            else if (valor === 'mes') dIni = new Date(dFim.getFullYear(), dFim.getMonth(), 1);
+            if (!dIni) return;
+            ini.value = guiaISO(dIni);
+            fim.value = guiaISO(dFim);
+            guiaAtualizarPeriodoHint();
+        }
+
+        function guiaAtualizarPeriodoHint() {
+            const ini = document.getElementById('guiaDataInicio');
+            const fim = document.getElementById('guiaDataFim');
+            const hint = document.getElementById('guiaPeriodoHint');
+            const aviso = document.getElementById('guiaPeriodoAviso');
+            if (!ini || !fim || !hint) return;
+            if (!ini.value || !fim.value) {
+                hint.textContent = 'Informe as duas datas do período.';
+                if (aviso) aviso.classList.add('hidden');
+                return;
+            }
+            const dias = guiaDiffDias(ini.value, fim.value);
+            if (dias === null) {
+                hint.textContent = 'Datas inválidas.';
+                if (aviso) aviso.classList.add('hidden');
+                return;
+            }
+            if (dias < 1) {
+                hint.textContent = 'A data inicial não pode ser maior que a data final.';
+                if (aviso) aviso.classList.add('hidden');
+                return;
+            }
+            hint.textContent = 'De ' + guiaDataBR(ini.value) + ' até ' + guiaDataBR(fim.value) + ' · ' + dias + ' dia(s)';
+            if (aviso) aviso.classList.toggle('hidden', dias <= REP_GUIA_MAX_DIAS);
+        }
+
+        function guiaRenderCampoData() {
+            const sel = document.getElementById('guiaCampoData');
+            if (!sel) return;
+            const atual = sel.value || 'data_conclusao';
+            sel.innerHTML = REP_GUIA_CAMPOS_DATA.map(function (item) {
+                const info = guiaCampoInfo(item.campo);
+                return '<option value="' + repEsc(item.campo) + '">' + repEsc(info ? info.rotulo : item.rotulo) + '</option>';
+            }).join('');
+            sel.value = REP_GUIA_CAMPOS_DATA.some(function (i) { return i.campo === atual; }) ? atual : 'data_conclusao';
+        }
+
+        function guiaRenderOrdem() {
+            const sel = document.getElementById('guiaOrdem');
+            if (!sel) return;
+            const atual = sel.value;
+            sel.innerHTML = '<option value="">— padrão —</option>' + repOpcoesCampos(atual);
+            if (atual) {
+                const existe = Array.from(sel.options).some(function (o) { return o.value === atual; });
+                if (existe) sel.value = atual;
+            }
+        }
+
+        function guiaColunasSelecionadas() {
+            return Array.from(document.querySelectorAll('#guiaColunas .guia-col:checked')).map(function (el) { return el.value; });
+        }
+
+        function guiaDefinirColunas(lista) {
+            const alvo = lista || [];
+            document.querySelectorAll('#guiaColunas .guia-col').forEach(function (el) {
+                el.checked = alvo.indexOf(el.value) >= 0;
+            });
+        }
+
+        function guiaMarcarColunas(modo) {
+            document.querySelectorAll('#guiaColunas .guia-col').forEach(function (el) {
+                el.checked = modo === 'todas' || (modo === 'padrao' && REP_COLUNAS_PADRAO.indexOf(el.value) >= 0);
+            });
+        }
+
+        function guiaRenderColunas() {
+            const wrap = document.getElementById('guiaColunas');
+            if (!wrap) return;
+            const campos = repCampos();
+            if (!campos.length) {
+                wrap.innerHTML = '<p class="text-xs text-slate-500">Carregando campos do catálogo…</p>';
+                return;
+            }
+            const anteriores = guiaColunasSelecionadas();
+            const marcadas = wrap.dataset.pronto ? anteriores : REP_COLUNAS_PADRAO.slice();
+            wrap.innerHTML = campos.map(function (c) {
+                return '<label class="flex items-start gap-2 text-xs text-slate-700 py-0.5"><input type="checkbox" class="guia-col mt-0.5" value="' + repEsc(c.campo) + '"' + (marcadas.indexOf(c.campo) >= 0 ? ' checked' : '') + '><span>' + repEsc(c.rotulo) + '</span></label>';
+            }).join('');
+            wrap.dataset.pronto = '1';
+        }
+
+        function guiaAdicionarFiltro(f) {
+            f = f || {};
+            const wrap = document.getElementById('guiaFiltros');
+            if (!wrap) return;
+            const row = document.createElement('div');
+            row.className = 'guia-filtro-row grid grid-cols-1 sm:grid-cols-12 gap-2 items-end border-b border-slate-100 pb-2';
+            row.innerHTML =
+                '<div class="sm:col-span-4"><label class="block text-[11px] font-bold text-slate-600 mb-0.5">Campo</label>' +
+                '<select class="gf-campo w-full p-2 border border-slate-300 rounded-lg bg-white text-sm"><option value="">— escolha —</option>' + repOpcoesCampos(f.campo || '') + '</select></div>' +
+                '<div class="sm:col-span-3"><label class="block text-[11px] font-bold text-slate-600 mb-0.5">Condição</label>' +
+                '<select class="gf-op w-full p-2 border border-slate-300 rounded-lg bg-white text-sm" disabled><option value="">— escolha o campo —</option></select></div>' +
+                '<div class="sm:col-span-2 gf-valor-wrap hidden"><label class="block text-[11px] font-bold text-slate-600 mb-0.5">Valor</label>' +
+                '<input class="gf-valor w-full p-2 border border-slate-300 rounded-lg bg-white text-sm" value="' + repEsc(f.valor || '') + '"></div>' +
+                '<div class="sm:col-span-2 gf-valor2-wrap hidden"><label class="block text-[11px] font-bold text-slate-600 mb-0.5">Até</label>' +
+                '<input class="gf-valor2 w-full p-2 border border-slate-300 rounded-lg bg-white text-sm" value="' + repEsc(f.valor2 || '') + '"></div>' +
+                '<div class="sm:col-span-1 flex sm:justify-end"><button type="button" class="gf-remover bg-red-100 hover:bg-red-200 text-red-700 font-bold px-3 py-2 rounded-lg text-sm" title="Remover filtro">✕</button></div>' +
+                '<div class="gf-aviso hidden sm:col-span-12 text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2"></div>';
+            wrap.appendChild(row);
+            row.dataset.campo = f.campo || '';
+            row.dataset.op = f.op || '';
+
+            const selCampo = row.querySelector('.gf-campo');
+            const selOp = row.querySelector('.gf-op');
+            selCampo.addEventListener('change', function () {
+                row.querySelector('.gf-valor').value = '';
+                row.querySelector('.gf-valor2').value = '';
+                row.dataset.op = '';
+                guiaAtualizarOperadores(row, '');
+            });
+            selOp.addEventListener('change', function () { guiaAtualizarValor(row); });
+            row.querySelector('.gf-remover').addEventListener('click', function () { row.remove(); });
+            guiaAtualizarOperadores(row, f.op || '');
+        }
+
+        function guiaAtualizarOperadores(row, opPreferido) {
+            const selCampo = row.querySelector('.gf-campo');
+            const selOp = row.querySelector('.gf-op');
+            const aviso = row.querySelector('.gf-aviso');
+            if (!selCampo || !selOp) return;
+            const campo = selCampo.value;
+            row.dataset.campo = campo;
+            const tipo = guiaTipoCampo(campo);
+            if (!campo) {
+                selOp.innerHTML = '<option value="">— escolha o campo —</option>';
+                selOp.disabled = true;
+                row.querySelector('.gf-valor-wrap').classList.add('hidden');
+                row.querySelector('.gf-valor2-wrap').classList.add('hidden');
+                if (aviso) aviso.classList.add('hidden');
+                return;
+            }
+            if (tipo === 'duracao') {
+                selOp.innerHTML = '<option value="">— sem operador —</option>';
+                selOp.value = '';
+                selOp.disabled = true;
+                row.querySelector('.gf-valor-wrap').classList.add('hidden');
+                row.querySelector('.gf-valor2-wrap').classList.add('hidden');
+                if (aviso) {
+                    aviso.textContent = 'O campo “Duração” não tem condição de filtro. Use “Duração (segundos)” (número) para limites de duração.';
+                    aviso.classList.remove('hidden');
+                }
+                return;
+            }
+            const ops = repOperadores().filter(function (o) { return (o.tipos || []).indexOf(tipo) >= 0; });
+            if (aviso) {
+                if (ops.length) {
+                    aviso.classList.add('hidden');
+                } else {
+                    aviso.textContent = 'Não há condição disponível para este campo. Aguarde o catálogo carregar ou escolha outro campo.';
+                    aviso.classList.remove('hidden');
+                }
+            }
+            selOp.disabled = ops.length === 0;
+            selOp.innerHTML = ops.length
+                ? ops.map(function (o) { const id = guiaOpId(o); return '<option value="' + repEsc(id) + '">' + repEsc(o.rotulo) + '</option>'; }).join('')
+                : '<option value="">— sem operador —</option>';
+            const desejado = opPreferido || row.dataset.op || '';
+            const ids = ops.map(function (o) { return guiaOpId(o); });
+            const escolhido = ids.indexOf(desejado) >= 0 ? desejado : (ids.length ? ids[0] : '');
+            selOp.value = escolhido;
+            row.dataset.op = escolhido;
+            guiaAtualizarValor(row);
+        }
+
+        function guiaAtualizarValor(row) {
+            const selCampo = row.querySelector('.gf-campo');
+            const selOp = row.querySelector('.gf-op');
+            const valor = row.querySelector('.gf-valor');
+            const valor2 = row.querySelector('.gf-valor2');
+            const wrapValor = row.querySelector('.gf-valor-wrap');
+            const wrapValor2 = row.querySelector('.gf-valor2-wrap');
+            if (!selCampo || !selOp || !valor || !valor2) return;
+            const tipo = guiaTipoCampo(selCampo.value);
+            const op = selOp.value;
+            const ocultarValor = !op || op === 'vazio' || op === 'nao_vazio';
+            wrapValor.classList.toggle('hidden', ocultarValor);
+            wrapValor2.classList.toggle('hidden', op !== 'entre');
+            const tipoInput = tipo === 'numero' ? 'number' : tipo === 'data' ? 'date' : tipo === 'hora' ? 'time' : 'text';
+            [valor, valor2].forEach(function (el) {
+                el.type = tipoInput;
+                if (tipoInput === 'number') { el.step = 'any'; el.placeholder = 'Ex.: 6'; }
+                else if (tipoInput === 'text') { el.removeAttribute('step'); el.placeholder = op === 'em' ? 'Separe por vírgula' : 'Digite o valor'; }
+                else { el.removeAttribute('step'); el.removeAttribute('placeholder'); }
+                el.disabled = ocultarValor;
+            });
+            valor2.disabled = op !== 'entre';
+            if (tipoInput === 'date') {
+                if (valor.value && !/^\d{4}-\d{2}-\d{2}$/.test(valor.value)) valor.value = '';
+                if (valor2.value && !/^\d{4}-\d{2}-\d{2}$/.test(valor2.value)) valor2.value = '';
+            }
+            if (tipoInput === 'time') {
+                if (valor.value && !/^\d{2}:\d{2}(:\d{2})?$/.test(valor.value)) valor.value = '';
+                if (valor2.value && !/^\d{2}:\d{2}(:\d{2})?$/.test(valor2.value)) valor2.value = '';
+            }
+        }
+
+        function guiaAtualizarCamposDosFiltros() {
+            const rows = document.querySelectorAll('#guiaFiltros .guia-filtro-row');
+            if (!rows.length || !repCampos().length) return;
+            rows.forEach(function (row) {
+                const sel = row.querySelector('.gf-campo');
+                const atual = sel.value || row.dataset.campo || '';
+                sel.innerHTML = '<option value="">— escolha —</option>' + repOpcoesCampos(atual);
+                sel.value = atual;
+                row.dataset.campo = sel.value;
+                const op = row.querySelector('.gf-op');
+                guiaAtualizarOperadores(row, op.value || row.dataset.op || '');
+            });
+        }
+
+        function guiaLigarEventos() {
+            const periodo = document.getElementById('guiaPeriodo');
+            if (periodo && !periodo.dataset.guiaEvento) {
+                periodo.addEventListener('change', function () { guiaAplicarPeriodo(periodo.value); });
+                periodo.dataset.guiaEvento = '1';
+            }
+            ['guiaDataInicio', 'guiaDataFim'].forEach(function (id) {
+                const el = document.getElementById(id);
+                if (!el || el.dataset.guiaEvento) return;
+                el.addEventListener('change', function () {
+                    const p = document.getElementById('guiaPeriodo');
+                    if (p) p.value = 'personalizado';
+                    guiaAtualizarPeriodoHint();
+                });
+                el.addEventListener('input', guiaAtualizarPeriodoHint);
+                el.dataset.guiaEvento = '1';
+            });
+            const nome = document.getElementById('guiaNome');
+            if (nome && !nome.dataset.guiaEvento) {
+                nome.addEventListener('input', guiaAtualizarEdicao);
+                nome.dataset.guiaEvento = '1';
+            }
+        }
+
+        function guiaIniciar() {
+            if (!document.getElementById('guiaForm')) return;
+            if (!REP_STATE.guiaInicializado) {
+                REP_STATE.guiaInicializado = true;
+                const periodo = document.getElementById('guiaPeriodo');
+                if (periodo) periodo.value = '30';
+                guiaAplicarPeriodo('30');
+            }
+            guiaLigarEventos();
+            guiaRenderCampoData();
+            guiaRenderOrdem();
+            guiaRenderColunas();
+            guiaAtualizarCamposDosFiltros();
+            if (!document.querySelector('#guiaFiltros .guia-filtro-row')) guiaAdicionarFiltro();
+            guiaRenderSalvas();
+            guiaAtualizarEdicao();
+            guiaAtualizarPeriodoHint();
+        }
+
+        function guiaLimparFiltros() {
+            const wrap = document.getElementById('guiaFiltros');
+            if (!wrap) return;
+            wrap.innerHTML = '';
+            guiaAdicionarFiltro();
+            repStatus('guiaStatus', 'Filtros removidos. O período, as colunas e o nome foram mantidos.', 'info');
+        }
+
+        function guiaColetarDef() {
+            const filtros = [];
+            document.querySelectorAll('#guiaFiltros .guia-filtro-row').forEach(function (row) {
+                const campo = row.querySelector('.gf-campo').value;
+                if (!campo) return;
+                const op = row.querySelector('.gf-op').value;
+                const rotulo = guiaRotuloCampo(campo);
+                const tipo = guiaTipoCampo(campo);
+                if (tipo === 'duracao' || !op) {
+                    throw new Error('O filtro “' + rotulo + '” está sem condição. ' + (tipo === 'duracao' ? 'Use o campo “Duração (segundos)” (número) para limites de duração.' : 'Escolha uma condição para o filtro.'));
+                }
+                const f = { campo: campo, op: op };
+                if (op !== 'vazio' && op !== 'nao_vazio') {
+                    const valor = row.querySelector('.gf-valor').value.trim();
+                    if (!valor) throw new Error('Informe o valor do filtro “' + rotulo + '”.');
+                    f.valor = valor;
+                }
+                if (op === 'entre') {
+                    const valor2 = row.querySelector('.gf-valor2').value.trim();
+                    if (!valor2) throw new Error('Informe o segundo valor do filtro “' + rotulo + '” (condição “entre”).');
+                    f.valor2 = valor2;
+                }
+                filtros.push(f);
+            });
+            return {
+                nome: (document.getElementById('guiaNome').value || '').trim(),
+                descricao: (document.getElementById('guiaDescricao').value || '').trim(),
+                campo_data: document.getElementById('guiaCampoData').value || 'data_conclusao',
+                data_inicio: document.getElementById('guiaDataInicio').value,
+                data_fim: document.getElementById('guiaDataFim').value,
+                filtros: filtros,
+                colunas: guiaColunasSelecionadas(),
+                ordem: document.getElementById('guiaOrdem').value || '',
+                direcao: document.getElementById('guiaDirecao').value || 'asc',
+                limite: Math.min(Math.max(Number(document.getElementById('guiaLimite').value) || 500, 1), REP_GUIA_LIMITE_MAX)
+            };
+        }
+
+        function guiaValidar(def) {
+            if (!repCampos().length) return 'O catálogo de campos ainda não carregou. Aguarde alguns segundos e tente novamente.';
+            if (!def.data_inicio || !def.data_fim) return 'Informe a data inicial e a data final.';
+            const dias = guiaDiffDias(def.data_inicio, def.data_fim);
+            if (dias === null) return 'Informe datas válidas para o período.';
+            if (dias < 1) return 'A data inicial não pode ser maior que a data final.';
+            if (dias > REP_GUIA_MAX_DIAS) return 'O período máximo é de 90 dias (datas inclusivas). Ajuste as datas para continuar.';
+            if (!def.colunas || !def.colunas.length) return 'Marque ao menos uma coluna do resultado (ou use “Padrão”/“Todas” em Opções de saída).';
+            return '';
+        }
+
+        async function guiaConsultar() {
+            let def;
+            try { def = guiaColetarDef(); } catch (e) { repStatus('guiaStatus', e.message, 'erro'); return; }
+            const problema = guiaValidar(def);
+            if (problema) { repStatus('guiaStatus', problema, 'erro'); return; }
+            const btn = document.getElementById('btnGuiaConsultar');
+            if (btn) btn.disabled = true;
+            document.getElementById('dbReportResult').classList.add('hidden');
+            repStatusOcupado('guiaStatus', 'Executando a consulta no Chatwoot');
+            try {
+                const dados = await repPost('testar_consulta', { definicao: def });
+                REP_STATE.resultados.db = dados;
+                repRenderResultado('db', dados);
+                repStatusParar('guiaStatus', 'Consulta concluída: ' + repContarLinhas(dados) + ' linha(s) exibida(s).', 'sucesso');
+                const resultado = document.getElementById('dbReportResult');
+                if (resultado) resultado.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            } catch (e) {
+                repStatusParar('guiaStatus', 'Não foi possível executar a consulta: ' + e.message, 'erro');
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        async function guiaSalvar() {
+            const nome = (document.getElementById('guiaNome').value || '').trim();
+            if (!nome) {
+                repStatus('guiaStatus', 'Informe um nome para a consulta antes de salvar.', 'erro');
+                document.getElementById('guiaNome').focus();
+                return;
+            }
+            let def;
+            try { def = guiaColetarDef(); } catch (e) { repStatus('guiaStatus', e.message, 'erro'); return; }
+            const problema = guiaValidar(def);
+            if (problema) { repStatus('guiaStatus', problema, 'erro'); return; }
+            const btn = document.getElementById('btnGuiaSalvar');
+            if (btn) btn.disabled = true;
+            const editandoAntes = !!REP_STATE.guiaEditando;
+            repStatusOcupado('guiaStatus', editandoAntes ? 'Atualizando a consulta' : 'Salvando a consulta');
+            try {
+                const salvo = await repPost('salvar_consulta', {
+                    id: REP_STATE.guiaEditando || '',
+                    nome: nome,
+                    descricao: def.descricao,
+                    definicao: def
+                });
+                if (salvo && salvo.consulta && salvo.consulta.id) REP_STATE.guiaEditando = salvo.consulta.id;
+                guiaAtualizarEdicao();
+                repStatusParar('guiaStatus', 'Consulta “' + nome + '” ' + (editandoAntes ? 'atualizada' : 'salva') + ' com sucesso.', 'sucesso');
+                await repAtualizarCatalogo(true);
+                guiaRenderSalvas();
+            } catch (e) {
+                repStatusParar('guiaStatus', 'Não foi possível salvar a consulta: ' + e.message, 'erro');
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        function guiaAtualizarEdicao() {
+            const hint = document.getElementById('guiaEditingHint');
+            const nomeEl = document.getElementById('guiaEditingNome');
+            const btn = document.getElementById('btnGuiaSalvar');
+            const salva = REP_STATE.guiaEditando ? builderObterConsulta(REP_STATE.guiaEditando) : null;
+            if (hint) hint.classList.toggle('hidden', !REP_STATE.guiaEditando);
+            if (nomeEl) {
+                const nome = salva ? salva.nome : ((document.getElementById('guiaNome').value || '').trim() || 'consulta salva');
+                nomeEl.textContent = 'Editando: ' + nome;
+            }
+            if (btn) btn.textContent = REP_STATE.guiaEditando ? 'Atualizar consulta' : 'Salvar consulta';
+        }
+
+        function guiaLimparFormulario() {
+            REP_STATE.guiaEditando = '';
+            const nome = document.getElementById('guiaNome');
+            if (nome) nome.value = '';
+            const descricao = document.getElementById('guiaDescricao');
+            if (descricao) descricao.value = '';
+            const periodo = document.getElementById('guiaPeriodo');
+            if (periodo) periodo.value = '30';
+            guiaAplicarPeriodo('30');
+            const campoData = document.getElementById('guiaCampoData');
+            if (campoData) campoData.value = 'data_conclusao';
+            const filtros = document.getElementById('guiaFiltros');
+            if (filtros) { filtros.innerHTML = ''; guiaAdicionarFiltro(); }
+            const ordem = document.getElementById('guiaOrdem');
+            if (ordem) ordem.value = '';
+            const direcao = document.getElementById('guiaDirecao');
+            if (direcao) direcao.value = 'asc';
+            const limite = document.getElementById('guiaLimite');
+            if (limite) limite.value = '500';
+            const colunas = document.getElementById('guiaColunas');
+            if (colunas) {
+                colunas.dataset.pronto = '';
+                guiaRenderColunas();
+            }
+            guiaAtualizarEdicao();
+            guiaAtualizarPeriodoHint();
+        }
+
+        function guiaCancelarEdicao() {
+            guiaLimparFormulario();
+            repStatus('guiaStatus', 'Edição cancelada. O formulário foi limpo.', 'info');
+        }
+
+        function guiaEditar(id) {
+            const c = builderObterConsulta(id);
+            if (!c) { repStatus('guiaStatus', 'Consulta não encontrada. Atualize a lista.', 'erro'); return; }
+            const d = c.definicao || {};
+            if (d.tipo === 'sql' || d.sql) {
+                REP_STATE.guiaEditando = '';
+                guiaAtualizarEdicao();
+                builderEditar(id);
+                return;
+            }
+            if (d.agrupar || (d.metricas && d.metricas.length) || d.filtros_arvore || d.selecao) {
+                REP_STATE.guiaEditando = '';
+                guiaAtualizarEdicao();
+                builderEditar(id);
+                return;
+            }
+
+            switchReportSub('banco');
+            guiaIniciar();
+            REP_STATE.guiaEditando = id;
+
+            const nome = document.getElementById('guiaNome');
+            if (nome) nome.value = c.nome || '';
+            const descricao = document.getElementById('guiaDescricao');
+            if (descricao) descricao.value = c.descricao || '';
+
+            const campoData = document.getElementById('guiaCampoData');
+            if (campoData) {
+                const valido = REP_GUIA_CAMPOS_DATA.some(function (item) { return item.campo === d.campo_data; });
+                campoData.value = valido ? d.campo_data : 'data_conclusao';
+            }
+
+            const ini = document.getElementById('guiaDataInicio');
+            const fim = document.getElementById('guiaDataFim');
+            if (ini && d.data_inicio) ini.value = d.data_inicio;
+            if (fim && d.data_fim) fim.value = d.data_fim;
+            const periodo = document.getElementById('guiaPeriodo');
+            if (periodo) periodo.value = 'personalizado';
+
+            const filtros = document.getElementById('guiaFiltros');
+            if (filtros) {
+                filtros.innerHTML = '';
+                (d.filtros || []).forEach(function (f) { guiaAdicionarFiltro(f); });
+                if (!(d.filtros || []).length) guiaAdicionarFiltro();
+            }
+
+            if (Array.isArray(d.colunas) && d.colunas.length) guiaDefinirColunas(d.colunas);
+            else guiaMarcarColunas('padrao');
+
+            guiaRenderOrdem();
+            const ordem = document.getElementById('guiaOrdem');
+            if (ordem) {
+                ordem.value = d.ordem || '';
+                if (d.ordem && ordem.value !== d.ordem) ordem.value = '';
+            }
+            const direcao = document.getElementById('guiaDirecao');
+            if (direcao) direcao.value = d.direcao === 'desc' ? 'desc' : 'asc';
+            const limite = document.getElementById('guiaLimite');
+            if (limite) limite.value = d.limite || 500;
+
+            guiaAtualizarPeriodoHint();
+            guiaAtualizarEdicao();
+            repStatus('guiaStatus', 'Consulta “' + c.nome + '” carregada. Ajuste o que quiser e clique em “Atualizar consulta”.', 'info');
+            const box = document.getElementById('guiaForm');
+            if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        function guiaChip(rotulo, valor) {
+            return '<span class="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-600">' +
+                (rotulo ? repEsc(rotulo) + ': ' : '') +
+                '<b class="font-bold text-slate-800">' + repEsc(valor) + '</b></span>';
+        }
+
+        function guiaFiltroResumo(f) {
+            const tipo = guiaTipoCampo(f.campo);
+            const op = f.op || '';
+            const rotuloOp = guiaRotuloOperador(op);
+            if (op === 'vazio' || op === 'nao_vazio') return rotuloOp;
+            let valor = guiaFmtValorFiltro(f.valor, tipo);
+            if (op === 'entre') valor += ' e ' + guiaFmtValorFiltro(f.valor2, tipo);
+            return (rotuloOp + ' ' + valor).trim();
+        }
+
+        function guiaChipsSalva(c) {
+            const d = c.definicao || {};
+            const chips = [];
+            if (d.tipo === 'sql' || d.sql) chips.push(guiaChip('Modo', 'SQL'));
+            if (d.agrupar) chips.push(guiaChip('Agrupado por', guiaRotuloCampo(d.agrupar)));
+            if (d.metricas && d.metricas.length) chips.push(guiaChip('Métricas', String(d.metricas.length)));
+            const filtros = d.filtros || [];
+            filtros.slice(0, 3).forEach(function (f) {
+                chips.push(guiaChip(guiaRotuloCampo(f.campo), guiaFiltroResumo(f)));
+            });
+            if (filtros.length > 3) chips.push(guiaChip('', '+' + (filtros.length - 3) + ' filtro(s)'));
+            if (d.data_inicio && d.data_fim) chips.push(guiaChip('Período', guiaDataBR(d.data_inicio) + ' a ' + guiaDataBR(d.data_fim)));
+            else chips.push(guiaChip('Período', 'não definido'));
+            if (!chips.length) chips.push(guiaChip('Definição', 'personalizada'));
+            return chips.join('');
+        }
+
+        function guiaRenderSalvas() {
+            const wrap = document.getElementById('guiaSavedList');
+            if (!wrap) return;
+            if (!REP_STATE.catalogo) {
+                const contadorCarregando = document.getElementById('guiaSavedCount');
+                if (contadorCarregando) contadorCarregando.textContent = '0';
+                wrap.innerHTML = '<p class="text-sm text-slate-500">Carregando consultas salvas…</p>';
+                return;
+            }
+            const salvas = ((REP_STATE.catalogo && REP_STATE.catalogo.consultas_salvas) || []).slice().sort(function (a, b) {
+                return String(b.atualizado_em || b.criado_em || '').localeCompare(String(a.atualizado_em || a.criado_em || ''));
+            });
+            const contador = document.getElementById('guiaSavedCount');
+            if (contador) contador.textContent = String(salvas.length);
+            if (!salvas.length) {
+                wrap.innerHTML = '<div class="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5 text-center">' +
+                    '<p class="text-sm font-bold text-slate-700">Nenhuma consulta salva ainda.</p>' +
+                    '<p class="text-xs text-slate-500 mt-1">Monte uma consulta acima e clique em “Salvar consulta”.</p></div>';
+                return;
+            }
+            wrap.innerHTML = salvas.map(function (c) {
+                const desc = c.descricao ? repEsc(c.descricao) : '<span class="text-slate-400">Sem descrição</span>';
+                const atualizado = c.atualizado_em || c.criado_em || '';
+                return '<div class="rounded-xl border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">' +
+                    '<div class="min-w-0">' +
+                        '<div class="flex items-center gap-2 flex-wrap">' +
+                            '<h4 class="font-bold text-slate-900 text-sm">' + repEsc(c.nome) + '</h4>' +
+                            ((c.definicao && (c.definicao.tipo === 'sql' || c.definicao.sql)) ? '<span class="text-[10px] font-bold bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded-full">SQL</span>' : '') +
+                        '</div>' +
+                        '<p class="text-xs text-slate-600 mt-1">' + desc + '</p>' +
+                        '<div class="flex flex-wrap gap-1.5 mt-2">' + guiaChipsSalva(c) + '</div>' +
+                        (atualizado ? '<p class="text-[10px] text-slate-400 mt-1">Atualizada em ' + guiaDataBR(atualizado) + '</p>' : '') +
+                    '</div>' +
+                    '<div class="flex flex-wrap gap-2 flex-none">' +
+                        '<button type="button" onclick="guiaRodarSalva(\'' + repEsc(c.id) + '\')" class="bg-blue-700 hover:bg-blue-800 text-white font-bold px-3 py-2 rounded-lg text-xs">▶ Rodar</button>' +
+                        '<button type="button" onclick="guiaEditar(\'' + repEsc(c.id) + '\')" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-3 py-2 rounded-lg text-xs">Editar</button>' +
+                        '<button type="button" onclick="guiaExcluir(\'' + repEsc(c.id) + '\')" class="bg-red-100 hover:bg-red-200 text-red-700 font-bold px-3 py-2 rounded-lg text-xs">Excluir</button>' +
+                    '</div>' +
+                '</div>';
+            }).join('');
+        }
+
+        async function guiaRodarSalva(id) {
+            const c = builderObterConsulta(id);
+            if (!c) { repStatus('guiaStatus', 'Consulta não encontrada. Atualize a lista.', 'erro'); return; }
+            const d = c.definicao || {};
+            let ini = d.data_inicio || '';
+            let fim = d.data_fim || '';
+            // Consultas do construtor podem ter período próprio (até 366 dias).
+            // Só usa o período do formulário quando a definição salva não tem datas válidas.
+            const diasSalvos = guiaDiffDias(ini, fim);
+            const periodoSalvoValido = diasSalvos !== null && diasSalvos >= 1;
+            if (!periodoSalvoValido) {
+                ini = (document.getElementById('guiaDataInicio').value || '');
+                fim = (document.getElementById('guiaDataFim').value || '');
+            }
+            if (!periodoSalvoValido && !guiaPeriodoOk(ini, fim)) {
+                repStatus('guiaStatus', 'A consulta salva não tem um período válido e o formulário também não. Informe um período de até 90 dias no formulário acima e tente novamente.', 'erro');
+                const box = document.getElementById('guiaForm');
+                if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                return;
+            }
+            document.getElementById('dbReportResult').classList.add('hidden');
+            repStatusOcupado('guiaStatus', 'Executando a consulta salva “' + c.nome + '”');
+            try {
+                let dados;
+                if ((d.tipo === 'sql' || d.sql) && d.sql) {
+                    dados = await repPost('sql_executar', {
+                        sql: d.sql,
+                        nome: c.nome,
+                        campo_data: d.campo_data || 'data_conclusao',
+                        data_inicio: ini,
+                        data_fim: fim
+                    });
+                } else {
+                    const definicao = Object.assign({}, d, {
+                        nome: c.nome,
+                        data_inicio: ini,
+                        data_fim: fim,
+                        campo_data: d.campo_data || 'data_conclusao'
+                    });
+                    dados = await repPost('testar_consulta', { definicao: definicao });
+                }
+                REP_STATE.resultados.db = dados;
+                repRenderResultado('db', dados);
+                repStatusParar('guiaStatus', 'Consulta “' + c.nome + '” concluída: ' + repContarLinhas(dados) + ' linha(s) exibida(s).', 'sucesso');
+                const resultado = document.getElementById('dbReportResult');
+                if (resultado) resultado.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            } catch (e) {
+                repStatusParar('guiaStatus', 'Não foi possível executar a consulta salva: ' + e.message, 'erro');
+            }
+        }
+
+        async function guiaExcluir(id) {
+            const c = builderObterConsulta(id);
+            if (!c) { repStatus('guiaStatus', 'Consulta não encontrada. Atualize a lista.', 'erro'); return; }
+            if (!confirm('Excluir a consulta “' + c.nome + '”? Esta ação não pode ser desfeita.')) return;
+            repStatusOcupado('guiaStatus', 'Excluindo a consulta “' + c.nome + '”');
+            try {
+                await repPost('excluir_consulta', { id: id });
+                if (REP_STATE.guiaEditando === id) guiaLimparFormulario();
+                if (REP_STATE.editando === id) {
+                    REP_STATE.editando = '';
+                    const hintBuilder = document.getElementById('builderEditingHint');
+                    if (hintBuilder) hintBuilder.classList.add('hidden');
+                    const hintSqlBuilder = document.getElementById('builderSqlEditingHint');
+                    if (hintSqlBuilder) hintSqlBuilder.classList.add('hidden');
+                }
+                repStatusParar('guiaStatus', 'Consulta “' + c.nome + '” excluída.', 'sucesso');
+                await repAtualizarCatalogo(true);
+                guiaRenderSalvas();
+            } catch (e) {
+                repStatusParar('guiaStatus', 'Não foi possível excluir a consulta: ' + e.message, 'erro');
             }
         }
 
