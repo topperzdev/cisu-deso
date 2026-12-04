@@ -4455,7 +4455,7 @@
                             if (wp > maiorPalavra) maiorPalavra = wp;
                         });
                     }
-                    return { texto: Math.min(maiorTexto, 42), palavra: Math.min(maiorPalavra, 17), cabecalho: palavraCabecalho };
+                    return { texto: Math.min(maiorTexto, 42), palavra: Math.min(maiorPalavra, 40), cabecalho: palavraCabecalho };
                 });
 
                 function largurasCom(fonte) {
@@ -4479,7 +4479,7 @@
 
                 let fonte = fonteParaColunas(colunas.length);
                 let larguras = largurasCom(fonte);
-                while (!larguras && fonte > 4.6) {
+                while (!larguras && fonte > 4.0) {
                     fonte = Math.round((fonte - 0.2) * 10) / 10;
                     larguras = largurasCom(fonte);
                 }
@@ -4490,6 +4490,38 @@
                 return { larguras: larguras, fonte: fonte };
             }
 
+            function quebrarTextoPdf(texto, largura) {
+                const bruto = String(texto == null ? '' : texto).replace(/\s+/g, ' ').trim();
+                if (!bruto) return [''];
+                const limite = Math.max(2, largura);
+                const linhas = [];
+                let atual = '';
+                bruto.split(' ').forEach(function (palavra) {
+                    const tentativa = atual ? atual + ' ' + palavra : palavra;
+                    if (doc.getTextWidth(tentativa) <= limite) {
+                        atual = tentativa;
+                        return;
+                    }
+                    if (atual) { linhas.push(atual); atual = ''; }
+                    if (doc.getTextWidth(palavra) <= limite) {
+                        atual = palavra;
+                        return;
+                    }
+                    // Palavra maior que a coluna: só quebra quando é inevitável.
+                    let pedaco = '';
+                    for (const ch of palavra) {
+                        if (doc.getTextWidth(pedaco + ch) <= limite) pedaco += ch;
+                        else {
+                            if (pedaco) linhas.push(pedaco);
+                            pedaco = ch;
+                        }
+                    }
+                    atual = pedaco;
+                });
+                if (atual) linhas.push(atual);
+                return linhas.length ? linhas : [''];
+            }
+
             function desenharCabecalhoTabela(colunas, larguras, fonteCorpo) {
                 const fonte = Math.max(4.4, fonteCorpo - 0.5);
                 const fm = fonte * 0.3528;
@@ -4497,7 +4529,7 @@
                 doc.setFont('helvetica', 'bold');
                 doc.setFontSize(fonte);
                 const celulas = colunas.map(function (coluna, i) {
-                    return doc.splitTextToSize(rotuloDaColuna(coluna) || ' ', Math.max(3, larguras[i] - 1.4)).slice(0, 3);
+                    return quebrarTextoPdf(rotuloDaColuna(coluna) || ' ', Math.max(3, larguras[i] - 1.4)).slice(0, 3);
                 });
                 const n = Math.max.apply(null, celulas.map(function (l) { return l.length; }));
                 const altura = 1.5 + n * lh;
@@ -4627,9 +4659,11 @@
 
                 let zebra = false;
                 linhas.forEach(function (linha) {
+                    doc.setFont('helvetica', 'normal');
+                    doc.setFontSize(fonte);
                     const celulas = colunas.map(function (coluna, i) {
                         const texto = repPdfTexto(repFmtValor(linha[coluna.campo], coluna.tipo)) || '—';
-                        return doc.splitTextToSize(texto, Math.max(3, larguras[i] - 1.6));
+                        return quebrarTextoPdf(texto, Math.max(3, larguras[i] - 1.6));
                     });
                     const n = Math.max.apply(null, celulas.map(function (l) { return l.length; }));
                     const corLinha = typeof bloco.corLinha === 'function' ? bloco.corLinha(linha) : null;
