@@ -4622,50 +4622,54 @@
                 const fonte = layout.fonte;
                 const fm = fonte * 0.3528;
                 const lh = fm * 1.12;
-                const maxLinhasCelula = colunas.length > 16 ? 2 : 3;
 
                 desenharCabecalhoTabela(colunas, larguras, fonte);
 
                 let zebra = false;
                 linhas.forEach(function (linha) {
                     const celulas = colunas.map(function (coluna, i) {
-                        let texto = repPdfTexto(repFmtValor(linha[coluna.campo], coluna.tipo)) || '—';
-                        const partes = doc.splitTextToSize(texto, Math.max(3, larguras[i] - 1.6));
-                        if (partes.length > maxLinhasCelula) {
-                            partes.length = maxLinhasCelula;
-                            partes[maxLinhasCelula - 1] = partes[maxLinhasCelula - 1] + '…';
-                        }
-                        return partes;
+                        const texto = repPdfTexto(repFmtValor(linha[coluna.campo], coluna.tipo)) || '—';
+                        return doc.splitTextToSize(texto, Math.max(3, larguras[i] - 1.6));
                     });
                     const n = Math.max.apply(null, celulas.map(function (l) { return l.length; }));
-                    const altura = 1.5 + n * lh;
+                    const corLinha = typeof bloco.corLinha === 'function' ? bloco.corLinha(linha) : null;
 
-                    if (y + altura > LIMITE) {
-                        novaPagina();
-                        desenharCabecalhoTabela(colunas, larguras, fonte);
-                        zebra = false;
-                    }
-                    if (zebra) {
-                        doc.setFillColor(REP_PDF_ZEBRA[0], REP_PDF_ZEBRA[1], REP_PDF_ZEBRA[2]);
-                        doc.rect(MARGEM, y, LARGURA, altura, 'F');
+                    // O texto não é mais truncado: quando a linha não cabe
+                    // inteira, ela continua na página seguinte com o cabeçalho
+                    // da tabela repetido.
+                    let inicio = 0;
+                    while (inicio < n) {
+                        if (y + 1.5 + lh > LIMITE) {
+                            novaPagina();
+                            desenharCabecalhoTabela(colunas, larguras, fonte);
+                        }
+                        const disponiveis = Math.max(1, Math.floor((LIMITE - y - 1.5) / lh));
+                        const fim = Math.min(n, inicio + disponiveis);
+                        const altura = 1.5 + (fim - inicio) * lh;
+
+                        if (zebra) {
+                            doc.setFillColor(REP_PDF_ZEBRA[0], REP_PDF_ZEBRA[1], REP_PDF_ZEBRA[2]);
+                            doc.rect(MARGEM, y, LARGURA, altura, 'F');
+                        }
+
+                        doc.setFont('helvetica', 'normal');
+                        doc.setFontSize(fonte);
+                        if (corLinha) doc.setTextColor(corLinha[0], corLinha[1], corLinha[2]);
+                        else doc.setTextColor(30, 41, 59);
+                        let x = MARGEM;
+                        celulas.forEach(function (partes, i) {
+                            const pedaco = partes.slice(inicio, fim);
+                            if (pedaco.length) doc.text(pedaco, x + 0.9, y + 1 + fm * 0.85, { lineHeightFactor: 1.12 });
+                            x += larguras[i];
+                        });
+
+                        doc.setDrawColor(REP_PDF_LINHA[0], REP_PDF_LINHA[1], REP_PDF_LINHA[2]);
+                        doc.setLineWidth(0.12);
+                        doc.line(MARGEM, y + altura, PAGINA_L - MARGEM, y + altura);
+                        y += altura;
+                        inicio = fim;
                     }
                     zebra = !zebra;
-
-                    doc.setFont('helvetica', 'normal');
-                    doc.setFontSize(fonte);
-                    const corLinha = typeof bloco.corLinha === 'function' ? bloco.corLinha(linha) : null;
-                    if (corLinha) doc.setTextColor(corLinha[0], corLinha[1], corLinha[2]);
-                    else doc.setTextColor(30, 41, 59);
-                    let x = MARGEM;
-                    celulas.forEach(function (partes, i) {
-                        doc.text(partes, x + 0.9, y + 1 + fm * 0.85, { lineHeightFactor: 1.12 });
-                        x += larguras[i];
-                    });
-
-                    doc.setDrawColor(REP_PDF_LINHA[0], REP_PDF_LINHA[1], REP_PDF_LINHA[2]);
-                    doc.setLineWidth(0.12);
-                    doc.line(MARGEM, y + altura, PAGINA_L - MARGEM, y + altura);
-                    y += altura;
                 });
                 y += 6;
             });
