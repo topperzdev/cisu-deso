@@ -995,8 +995,16 @@
                         <div class="rounded-xl border border-slate-200 p-5">
                             <div class="flex items-center gap-2 mb-2"><span class="text-2xl">🕗</span><h3 class="font-bold text-slate-900">Relatório diário de plantão</h3></div>
                             <p class="text-sm text-slate-500 mb-4">Gera o resumo das ocorrências no período escolhido. O padrão é das 08h da data selecionada até as 08h do dia seguinte.</p>
-                            <label for="reportDailyDate" class="block text-xs font-bold text-slate-700 mb-1">Data de início do plantão</label>
-                            <input id="reportDailyDate" type="date" class="w-full p-2.5 border border-slate-300 rounded-lg mb-3">
+                            <div class="grid grid-cols-2 gap-3 mb-3">
+                                <div>
+                                    <label for="reportDailyDate" class="block text-xs font-bold text-slate-700 mb-1">Data inicial</label>
+                                    <input id="reportDailyDate" type="date" onchange="ajustarDataFimDiario()" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                </div>
+                                <div>
+                                    <label for="reportDailyDateEnd" class="block text-xs font-bold text-slate-700 mb-1">Data final</label>
+                                    <input id="reportDailyDateEnd" type="date" onchange="this.dataset.manual='1'" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                </div>
+                            </div>
                             <div class="grid grid-cols-2 gap-3 mb-2">
                                 <div>
                                     <label for="reportDailyStart" class="block text-xs font-bold text-slate-700 mb-1">Hora de início</label>
@@ -1007,7 +1015,7 @@
                                     <input id="reportDailyEnd" type="time" value="08:00" step="60" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
                                 </div>
                             </div>
-                            <p class="text-[11px] text-slate-500 mb-3">Se a hora de término for menor ou igual à de início, o término cai no dia seguinte.</p>
+                            <p class="text-[11px] text-slate-500 mb-3">Padrão: 08:00 da data inicial até 08:00 da data final (o dia seguinte). Ao trocar a data inicial, a data final acompanha automaticamente, mas você pode alterá-la para pegar vários dias (máx. 31).</p>
                             <label for="reportOperator" class="block text-xs font-bold text-slate-700 mb-1">Operador (para identificação no teste)</label>
                             <input id="reportOperator" type="text" placeholder="Nome do operador (opcional)" class="w-full p-2.5 border border-slate-300 rounded-lg mb-2">
                             <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4">Atenção: o Apps Script atual ainda gera o resumo geral do plantão, sem filtrar por operador. O campo acima é apenas para registrar quem está sendo conferido; o filtro individual precisará ser implementado no script.</p>
@@ -2737,6 +2745,10 @@
             const dataLocal = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0') + '-' + String(hoje.getDate()).padStart(2, '0');
             const mesLocal = dataLocal.slice(0, 7);
             if (document.getElementById('reportDailyDate')) document.getElementById('reportDailyDate').value = dataLocal;
+            if (document.getElementById('reportDailyDateEnd')) {
+                const amanha = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + 1);
+                document.getElementById('reportDailyDateEnd').value = amanha.getFullYear() + '-' + String(amanha.getMonth() + 1).padStart(2, '0') + '-' + String(amanha.getDate()).padStart(2, '0');
+            }
             if (document.getElementById('auditShiftDate')) document.getElementById('auditShiftDate').value = dataLocal;
             if (document.getElementById('reportMonth')) document.getElementById('reportMonth').value = mesLocal;
             if (document.getElementById('reportAllMonth')) document.getElementById('reportAllMonth').value = mesLocal;
@@ -3608,19 +3620,34 @@
             return d.toISOString().slice(0, 10);
         }
 
+        // Data final acompanha a inicial (dia seguinte) enquanto o usuário não a alterar à mão.
+        function ajustarDataFimDiario() {
+            const ini = document.getElementById('reportDailyDate').value;
+            const fimEl = document.getElementById('reportDailyDateEnd');
+            if (!ini || !fimEl) return;
+            if (fimEl.dataset.manual !== '1' || !fimEl.value || fimEl.value < ini) {
+                fimEl.value = somarDiaIso(ini);
+                fimEl.dataset.manual = '';
+            }
+        }
+
         async function gerarRelatorioDiarioUI() {
             const btn = document.getElementById('btnGenerateDaily');
             const data = document.getElementById('reportDailyDate').value;
+            const dataFim = document.getElementById('reportDailyDateEnd').value || ((document.getElementById('reportDailyEnd').value || '08:00') <= (document.getElementById('reportDailyStart').value || '08:00') ? somarDiaIso(data) : data);
             const horaInicio = document.getElementById('reportDailyStart').value || '08:00';
             const horaFim = document.getElementById('reportDailyEnd').value || '08:00';
             const operador = document.getElementById('reportOperator').value.trim();
             const horaValida = /^([01]\d|2[0-3]):[0-5]\d$/;
-            if (!data) { mostrarStatusRelatorios('Selecione a data de início do plantão.', 'erro'); return; }
+            if (!data) { mostrarStatusRelatorios('Selecione a data inicial.', 'erro'); return; }
             if (!horaValida.test(horaInicio) || !horaValida.test(horaFim)) { mostrarStatusRelatorios('Informe horários válidos no formato HH:MM.', 'erro'); return; }
+            if ((dataFim + 'T' + horaFim) <= (data + 'T' + horaInicio)) { mostrarStatusRelatorios('O término precisa ser depois do início. Confira a data final e os horários.', 'erro'); return; }
+            if ((Date.parse(dataFim + 'T12:00:00Z') - Date.parse(data + 'T12:00:00Z')) / 86400000 > 31) { mostrarStatusRelatorios('Período muito grande: escolha no máximo 31 dias.', 'erro'); return; }
             let base; try { base = obterBaseAppsScriptRelatorios(); } catch (e) { mostrarStatusRelatorios(e.message, 'erro'); return; }
             btn.disabled = true; btn.textContent = 'Consultando Chatwoot...';
             try {
                 const url = new URL(base); url.searchParams.set('acao','diario'); url.searchParams.set('data',data);
+                url.searchParams.set('data_fim', dataFim);
                 url.searchParams.set('hora_inicio', horaInicio);
                 url.searchParams.set('hora_fim', horaFim);
                 const ctrlDiario = (typeof AbortController !== 'undefined') ? new AbortController() : null;
@@ -3638,7 +3665,6 @@
                 // Se o backend antigo ainda não tiver o bloco, o texto segue normal.
                 const textoDiario = (result.texto || '') + (result.paradas_longas && result.paradas_longas.texto ? '\n\n' + result.paradas_longas.texto : '');
                 const totalLongas = result.paradas_longas ? (Number(result.paradas_longas.total) || 0) : null;
-                const dataFim = (horaFim <= horaInicio) ? somarDiaIso(data) : data;
                 document.getElementById('dailyReportText').value = textoDiario;
                 document.getElementById('dailyReportMeta').textContent = 'Plantão: ' + data.split('-').reverse().join('/') + ' ' + horaInicio + ' até ' + dataFim.split('-').reverse().join('/') + ' ' + horaFim + (operador ? ' • Conferência solicitada para: ' + operador : '') + ' • ' + ((result.contagem?.andamento || 0) + (result.contagem?.finalizadas || 0) + (result.contagem?.programadas || 0)) + ' ocorrências' + (totalLongas === null ? '' : ' • ' + totalLongas + ' parada(s) > 3h');
                 document.getElementById('dailyReportResult').classList.remove('hidden');
