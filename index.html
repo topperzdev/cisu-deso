@@ -994,9 +994,20 @@
 
                         <div class="rounded-xl border border-slate-200 p-5">
                             <div class="flex items-center gap-2 mb-2"><span class="text-2xl">🕗</span><h3 class="font-bold text-slate-900">Relatório diário de plantão</h3></div>
-                            <p class="text-sm text-slate-500 mb-4">Gera o resumo das ocorrências entre 08h da data selecionada e 08h do dia seguinte.</p>
+                            <p class="text-sm text-slate-500 mb-4">Gera o resumo das ocorrências no período escolhido. O padrão é das 08h da data selecionada até as 08h do dia seguinte.</p>
                             <label for="reportDailyDate" class="block text-xs font-bold text-slate-700 mb-1">Data de início do plantão</label>
                             <input id="reportDailyDate" type="date" class="w-full p-2.5 border border-slate-300 rounded-lg mb-3">
+                            <div class="grid grid-cols-2 gap-3 mb-2">
+                                <div>
+                                    <label for="reportDailyStart" class="block text-xs font-bold text-slate-700 mb-1">Hora de início</label>
+                                    <input id="reportDailyStart" type="time" value="08:00" step="60" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                </div>
+                                <div>
+                                    <label for="reportDailyEnd" class="block text-xs font-bold text-slate-700 mb-1">Hora de término</label>
+                                    <input id="reportDailyEnd" type="time" value="08:00" step="60" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                </div>
+                            </div>
+                            <p class="text-[11px] text-slate-500 mb-3">Se a hora de término for menor ou igual à de início, o término cai no dia seguinte.</p>
                             <label for="reportOperator" class="block text-xs font-bold text-slate-700 mb-1">Operador (para identificação no teste)</label>
                             <input id="reportOperator" type="text" placeholder="Nome do operador (opcional)" class="w-full p-2.5 border border-slate-300 rounded-lg mb-2">
                             <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4">Atenção: o Apps Script atual ainda gera o resumo geral do plantão, sem filtrar por operador. O campo acima é apenas para registrar quem está sendo conferido; o filtro individual precisará ser implementado no script.</p>
@@ -3590,15 +3601,28 @@
         }
 
 
+        function somarDiaIso(iso) {
+            const p = String(iso || '').split('-').map(Number);
+            if (p.length !== 3 || !p[0] || !p[1] || !p[2]) return iso;
+            const d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + 1, 12));
+            return d.toISOString().slice(0, 10);
+        }
+
         async function gerarRelatorioDiarioUI() {
             const btn = document.getElementById('btnGenerateDaily');
             const data = document.getElementById('reportDailyDate').value;
+            const horaInicio = document.getElementById('reportDailyStart').value || '08:00';
+            const horaFim = document.getElementById('reportDailyEnd').value || '08:00';
             const operador = document.getElementById('reportOperator').value.trim();
+            const horaValida = /^([01]\d|2[0-3]):[0-5]\d$/;
             if (!data) { mostrarStatusRelatorios('Selecione a data de início do plantão.', 'erro'); return; }
+            if (!horaValida.test(horaInicio) || !horaValida.test(horaFim)) { mostrarStatusRelatorios('Informe horários válidos no formato HH:MM.', 'erro'); return; }
             let base; try { base = obterBaseAppsScriptRelatorios(); } catch (e) { mostrarStatusRelatorios(e.message, 'erro'); return; }
             btn.disabled = true; btn.textContent = 'Consultando Chatwoot...';
             try {
                 const url = new URL(base); url.searchParams.set('acao','diario'); url.searchParams.set('data',data);
+                url.searchParams.set('hora_inicio', horaInicio);
+                url.searchParams.set('hora_fim', horaFim);
                 const ctrlDiario = (typeof AbortController !== 'undefined') ? new AbortController() : null;
                 const timerDiario = ctrlDiario ? setTimeout(function () { ctrlDiario.abort(); }, 300000) : null;
                 let response;
@@ -3614,8 +3638,9 @@
                 // Se o backend antigo ainda não tiver o bloco, o texto segue normal.
                 const textoDiario = (result.texto || '') + (result.paradas_longas && result.paradas_longas.texto ? '\n\n' + result.paradas_longas.texto : '');
                 const totalLongas = result.paradas_longas ? (Number(result.paradas_longas.total) || 0) : null;
+                const dataFim = (horaFim <= horaInicio) ? somarDiaIso(data) : data;
                 document.getElementById('dailyReportText').value = textoDiario;
-                document.getElementById('dailyReportMeta').textContent = 'Plantão: ' + data.split('-').reverse().join('/') + ' 08:00 até o dia seguinte às 08:00' + (operador ? ' • Conferência solicitada para: ' + operador : '') + ' • ' + ((result.contagem?.andamento || 0) + (result.contagem?.finalizadas || 0) + (result.contagem?.programadas || 0)) + ' ocorrências' + (totalLongas === null ? '' : ' • ' + totalLongas + ' parada(s) > 3h');
+                document.getElementById('dailyReportMeta').textContent = 'Plantão: ' + data.split('-').reverse().join('/') + ' ' + horaInicio + ' até ' + dataFim.split('-').reverse().join('/') + ' ' + horaFim + (operador ? ' • Conferência solicitada para: ' + operador : '') + ' • ' + ((result.contagem?.andamento || 0) + (result.contagem?.finalizadas || 0) + (result.contagem?.programadas || 0)) + ' ocorrências' + (totalLongas === null ? '' : ' • ' + totalLongas + ' parada(s) > 3h');
                 document.getElementById('dailyReportResult').classList.remove('hidden');
                 const avisosDiario = [];
                 if (result.truncado === true) avisosDiario.push('a busca atingiu o limite de tempo/páginas e o relatório pode estar incompleto');
