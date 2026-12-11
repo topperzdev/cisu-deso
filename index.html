@@ -1146,20 +1146,38 @@
                                 </div>
                                 <p class="text-[11px] text-slate-500 mt-1">A lista usa as unidades sem data de desativação no cadastro enviado. Você pode marcar várias ao mesmo tempo.</p>
                             </div>
-                            <div>
-                                <label for="guiaQuickServico" class="block text-xs font-bold text-slate-700 mb-1">Tipo de serviço</label>
-                                <select id="guiaQuickServico" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
-                                    <option value="">Todos</option>
-                                </select>
+                            <div class="sm:col-span-2 lg:col-span-3">
+                                <label for="guiaQuickServicoBusca" class="block text-xs font-bold text-slate-700 mb-1">Tipo de serviço — marque um ou mais</label>
+                                <input id="guiaQuickServicoBusca" type="search" oninput="guiaFiltrarServicos()" placeholder="Pesquisar tipo de serviço..." class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                <div class="flex flex-wrap items-center gap-2 mt-2">
+                                    <button type="button" onclick="guiaMarcarServicosVisiveis()" class="text-xs font-bold text-blue-700 hover:text-blue-900">Marcar visíveis</button>
+                                    <button type="button" onclick="guiaLimparSelecaoServicos()" class="text-xs font-bold text-slate-600 hover:text-slate-900">Limpar seleção</button>
+                                    <span id="guiaQuickServicoContagem" class="text-xs text-slate-500">nenhum marcado (todos)</span>
+                                </div>
+                                <div id="guiaQuickServicoLista" class="mt-2 max-h-52 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2">
+                                    <p class="text-xs text-slate-500">Carregando tipos de serviço...</p>
+                                </div>
                             </div>
                             <div>
-                                <label for="guiaQuickTipo" class="block text-xs font-bold text-slate-700 mb-1">Tipo de ocorrência</label>
-                                <input id="guiaQuickTipo" type="text" list="guiaQuickTipoList" placeholder="Ex: Intermitência" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
-                                <datalist id="guiaQuickTipoList">
-                                    <option value="Dúvida/Informação"></option>
-                                    <option value="Parada total"></option>
-                                    <option value="Redução de Vazão"></option>
-                                </datalist>
+                                <span class="block text-xs font-bold text-slate-700 mb-1">Tipo de ocorrência — marque uma ou mais</span>
+                                <div id="guiaQuickTipoLista" class="rounded-lg border border-slate-300 bg-white p-2 space-y-1">
+                                    <label class="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-slate-50 cursor-pointer">
+                                        <input type="checkbox" class="guia-tipo-option h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-500" value="Parada total" onchange="guiaAtualizarContagemTipos()">
+                                        <span class="text-xs text-slate-700">Parada total</span>
+                                    </label>
+                                    <label class="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-slate-50 cursor-pointer">
+                                        <input type="checkbox" class="guia-tipo-option h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-500" value="Redução de Vazão" onchange="guiaAtualizarContagemTipos()">
+                                        <span class="text-xs text-slate-700">Redução de Vazão</span>
+                                    </label>
+                                    <label class="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-slate-50 cursor-pointer">
+                                        <input type="checkbox" class="guia-tipo-option h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-500" value="Dúvida/Informação" onchange="guiaAtualizarContagemTipos()">
+                                        <span class="text-xs text-slate-700">Dúvida/Informação</span>
+                                    </label>
+                                </div>
+                                <div class="flex items-center gap-3 mt-1">
+                                    <button type="button" onclick="guiaLimparTiposOcorrencia()" class="text-xs font-bold text-slate-600 hover:text-slate-900">Limpar seleção</button>
+                                    <span id="guiaQuickTipoContagem" class="text-xs text-slate-500">nenhum marcado (todos)</span>
+                                </div>
                             </div>
                             <div>
                                 <label for="guiaQuickAbertoPor" class="block text-xs font-bold text-slate-700 mb-1">Aberto por</label>
@@ -5953,16 +5971,57 @@
             guiaAtualizarContagemUnidades();
         }
 
+        // Tipo de ocorrência (seleção múltipla). Cada opção pode aparecer no Chatwoot com mais de uma grafia;
+        // o filtro "está em" compara o texto inteiro, por isso enviamos as variações conhecidas.
+        const GUIA_TIPOS_OCORRENCIA = [
+            { rotulo: 'Parada total', valores: ['Parada total', 'Parada'] },
+            { rotulo: 'Redução de Vazão', valores: ['Redução de Vazão'] },
+            { rotulo: 'Dúvida/Informação', valores: ['Dúvida/Informação', 'Dúvida / Informação'] }
+        ];
+
+        function guiaTiposOcorrenciaSelecionados() {
+            return Array.prototype.map.call(
+                document.querySelectorAll('#guiaQuickTipoLista .guia-tipo-option:checked'),
+                function (el) { return el.value; }
+            );
+        }
+
+        function guiaAtualizarContagemTipos() {
+            const contador = document.getElementById('guiaQuickTipoContagem');
+            if (!contador) return;
+            const total = guiaTiposOcorrenciaSelecionados().length;
+            contador.textContent = total ? (total + (total === 1 ? ' marcado' : ' marcados')) : 'nenhum marcado (todos)';
+        }
+
+        function guiaLimparTiposOcorrencia() {
+            document.querySelectorAll('#guiaQuickTipoLista .guia-tipo-option').forEach(function (el) {
+                el.checked = false;
+            });
+            guiaAtualizarContagemTipos();
+        }
+
+        function guiaValoresDosTipos(rotulos) {
+            const valores = [];
+            GUIA_TIPOS_OCORRENCIA.forEach(function (tipo) {
+                if (rotulos.indexOf(tipo.rotulo) >= 0) {
+                    tipo.valores.forEach(function (v) { if (valores.indexOf(v) < 0) valores.push(v); });
+                }
+            });
+            return valores;
+        }
+
         function guiaLimparFiltros() {
             const wrap = document.getElementById('guiaFiltros');
             if (!wrap) return;
             wrap.innerHTML = '';
             guiaAdicionarFiltro();
-            ['guiaQuickLocalidade', 'guiaQuickUnidadeBusca', 'guiaQuickServico', 'guiaQuickTipo', 'guiaQuickAbertoPor', 'guiaQuickPonto'].forEach(function (id) {
+            ['guiaQuickLocalidade', 'guiaQuickUnidadeBusca', 'guiaQuickAbertoPor', 'guiaQuickPonto'].forEach(function (id) {
                 const el = document.getElementById(id);
                 if (el) el.value = '';
             });
             guiaLimparSelecaoUnidades();
+            guiaLimparTiposOcorrencia();
+            guiaLimparSelecaoServicos();
             repStatus('guiaStatus', 'Filtros removidos (inclusive os campos rápidos). O período, as colunas e o nome foram mantidos.', 'info');
         }
 
@@ -6059,9 +6118,9 @@
         }
 
         function guiaRenderServicos() {
-            const sel = document.getElementById('guiaQuickServico');
-            if (!sel) return;
-            const atual = sel.value;
+            const wrap = document.getElementById('guiaQuickServicoLista');
+            if (!wrap) return;
+            const marcados = guiaServicosSelecionados();
             const vistos = {};
             const lista = [];
             const adicionar = function (valor) {
@@ -6079,45 +6138,54 @@
             });
             ['Manutenção Corretiva - Eletromecânica', 'Manutenção Corretiva - Elétrica/Automação', 'Manutenção Corretiva - Redes e Adutoras', 'Manutenção Corretiva - Civil e Infraestrutura da ETA ou UD', 'Manutenção Preventiva - Eletromecânica', 'Manutenção Preventiva - Elétrica/Automação', 'Manutenção Preventiva - Redes e Adutoras', 'Manutenção Preventiva - Civil e Infraestrutura da ETA ou UD', 'Desabastecimento/Instabilidade de Energia Elétrica (Concessionária)', 'Qualidade do Manancial', 'Reservatório com Cap. Máxima ou Risco de Extravasamento', 'Instalação / Manutenção / Substituição de Macromedidor', 'Furto de Cabos e Equipamentos', 'Captação seca ou com baixo nível (Manancial)', 'Ampliação / Interligação / Remanejamento de Rede', 'Recuperação de Nível do Reservatório - Operacional', 'Testes de Operação', 'Falta de Insumo para Tratamento', 'Lavagem de Filtro', 'Lavagem de Decantador (Jateamento)', 'Eficiência Energética', 'Operacional (Iguá)', 'Instalação / Substituição / Manutenção de TAP', 'Abastecimento de Carro Pipa', 'Limpeza na Captação', 'Melhoria do sistema - Eletromecânica, Elétrica e Automação', 'Melhoria do sistema - Redes e Adutoras', 'Melhoria do sistema - Civil e Infraestrutura', 'Rodízio Operacional da Deso', 'Limpeza de Reservatório', 'Manutenção de Equipamento / Vazamento - Produto Químico'].forEach(adicionar);
             lista.sort(function (a, b) { return a.localeCompare(b, 'pt-BR'); });
-            sel.innerHTML = '<option value="">Todos</option>' + lista.map(function (v) {
-                return '<option value="' + repEsc(v) + '">' + repEsc(v) + '</option>';
+            wrap.innerHTML = lista.map(function (v) {
+                const marcada = marcados.indexOf(v) >= 0 ? ' checked' : '';
+                return '<label class="guia-servico-item flex items-start gap-2 rounded-md px-2 py-1.5 hover:bg-slate-50 cursor-pointer" data-busca="' + repEsc(normalizarTextoBusca(v)) + '">' +
+                    '<input type="checkbox" class="guia-servico-option mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-500" value="' + repEsc(v) + '" onchange="guiaAtualizarContagemServicos()"' + marcada + '>' +
+                    '<span class="text-xs text-slate-700">' + repEsc(v) + '</span>' +
+                    '</label>';
             }).join('');
-            if (atual && lista.some(function (v) { return v === atual; })) sel.value = atual;
+            guiaFiltrarServicos();
+            guiaAtualizarContagemServicos();
         }
 
-        function guiaRenderPontos() {
-            const sel = document.getElementById('guiaQuickPonto');
-            if (!sel) return;
-            const atual = sel.value;
-            const cidadeSel = String((document.getElementById('guiaQuickLocalidade') || {}).value || '').trim();
-            const base = (typeof PONTOS_ENTREGA_BASE !== 'undefined' && PONTOS_ENTREGA_BASE) || [];
-            const grupos = {};
-            base.forEach(function (p) {
-                const unidade = String(p.u || '').trim();
-                const cidade = guiaMunicipioOficial(p.m);
-                if (!unidade) return;
-                if (cidadeSel && cidade !== cidadeSel) return;
-                const chave = unidade + (cidade ? ' — ' + cidade : '');
-                if (!grupos[chave]) grupos[chave] = [];
-                (p.ids || []).forEach(function (id) {
-                    const texto = String(id || '').trim();
-                    if (texto && grupos[chave].indexOf(texto) < 0) grupos[chave].push(texto);
-                });
+        function guiaServicosSelecionados() {
+            return Array.prototype.map.call(
+                document.querySelectorAll('#guiaQuickServicoLista .guia-servico-option:checked'),
+                function (el) { return el.value; }
+            );
+        }
+
+        function guiaAtualizarContagemServicos() {
+            const contador = document.getElementById('guiaQuickServicoContagem');
+            if (!contador) return;
+            const total = guiaServicosSelecionados().length;
+            contador.textContent = total ? (total + (total === 1 ? ' marcado' : ' marcados')) : 'nenhum marcado (todos)';
+        }
+
+        function guiaFiltrarServicos() {
+            const busca = normalizarTextoBusca((document.getElementById('guiaQuickServicoBusca') || {}).value || '');
+            document.querySelectorAll('#guiaQuickServicoLista .guia-servico-item').forEach(function (item) {
+                const texto = item.getAttribute('data-busca') || '';
+                item.classList.toggle('hidden', !!busca && texto.indexOf(busca) < 0);
             });
-            const chaves = Object.keys(grupos).sort(function (a, b) { return a.localeCompare(b, 'pt-BR'); });
-            let html = '<option value="">Todos</option>';
-            chaves.forEach(function (chave) {
-                const ids = grupos[chave].slice().sort(function (a, b) { return a.localeCompare(b, 'pt-BR'); });
-                if (!ids.length) return;
-                html += '<optgroup label="' + repEsc(chave) + '">';
-                ids.forEach(function (id) {
-                    html += '<option value="' + repEsc(id) + '">' + repEsc(id) + '</option>';
-                });
-                html += '</optgroup>';
+        }
+
+        function guiaMarcarServicosVisiveis() {
+            document.querySelectorAll('#guiaQuickServicoLista .guia-servico-item:not(.hidden) .guia-servico-option').forEach(function (el) {
+                el.checked = true;
             });
-            sel.innerHTML = html;
-            const existe = Array.prototype.some.call(sel.options, function (o) { return o.value === atual; });
-            if (atual && existe) sel.value = atual;
+            guiaAtualizarContagemServicos();
+        }
+
+        function guiaLimparSelecaoServicos() {
+            document.querySelectorAll('#guiaQuickServicoLista .guia-servico-option').forEach(function (el) {
+                el.checked = false;
+            });
+            const busca = document.getElementById('guiaQuickServicoBusca');
+            if (busca) busca.value = '';
+            guiaFiltrarServicos();
+            guiaAtualizarContagemServicos();
         }
 
         function guiaCodigoPonto(valor) {
@@ -6170,16 +6238,17 @@
             if (unidadesSelecionadas.length) {
                 filtros.push({ campo: 'unidade', op: 'em', valor: unidadesSelecionadas.join(',') });
             }
-            const mapa = [
-                ['guiaQuickServico', 'tipo_servico'],
-                ['guiaQuickTipo', 'tipo_ocorrencia']
-            ];
-            mapa.forEach(function (par) {
-                const el = document.getElementById(par[0]);
-                const valor = el ? String(el.value || '').trim() : '';
-                if (!valor) return;
-                filtros.push({ campo: par[1], op: 'contem', valor: valor });
-            });
+            const tiposMarcados = guiaTiposOcorrenciaSelecionados();
+            if (tiposMarcados.length) {
+                filtros.push({ campo: 'tipo_ocorrencia', op: 'em', valor: guiaValoresDosTipos(tiposMarcados).join(',') });
+            }
+            const servicosMarcados = guiaServicosSelecionados();
+            if (servicosMarcados.length === 1) {
+                filtros.push({ campo: 'tipo_servico', op: 'igual', valor: servicosMarcados[0] });
+            } else if (servicosMarcados.length > 1) {
+                // "|" separa os nomes (alguns têm vírgula); exige Relatorios.js versão 1.3.3
+                filtros.push({ campo: 'tipo_servico', op: 'em', valor: servicosMarcados.join('|') });
+            }
             const abertoEl = document.getElementById('guiaQuickAbertoPor');
             const aberto = abertoEl ? String(abertoEl.value || '').trim() : '';
             if (aberto) filtros.push({ campo: 'tipo_contato', op: 'em', valor: aberto });
@@ -6337,11 +6406,13 @@
             guiaAplicarPeriodo('30');
             const campoData = document.getElementById('guiaCampoData');
             if (campoData) campoData.value = 'data_conclusao';
-            ['guiaQuickLocalidade', 'guiaQuickUnidadeBusca', 'guiaQuickServico', 'guiaQuickTipo', 'guiaQuickAbertoPor', 'guiaQuickPonto'].forEach(function (id) {
+            ['guiaQuickLocalidade', 'guiaQuickUnidadeBusca', 'guiaQuickAbertoPor', 'guiaQuickPonto'].forEach(function (id) {
                 const el = document.getElementById(id);
                 if (el) el.value = '';
             });
             guiaLimparSelecaoUnidades();
+            guiaLimparTiposOcorrencia();
+            guiaLimparSelecaoServicos();
             const filtros = document.getElementById('guiaFiltros');
             if (filtros) { filtros.innerHTML = ''; guiaAdicionarFiltro(); }
             const ordem = document.getElementById('guiaOrdem');
@@ -6403,12 +6474,13 @@
             const periodo = document.getElementById('guiaPeriodo');
             if (periodo) periodo.value = 'personalizado';
 
-            const rapidosPorCampo = { tipo_ocorrencia: 'guiaQuickTipo', tipo_servico: 'guiaQuickServico' };
-            ['guiaQuickLocalidade', 'guiaQuickUnidadeBusca', 'guiaQuickServico', 'guiaQuickTipo', 'guiaQuickAbertoPor', 'guiaQuickPonto'].forEach(function (id) {
+            ['guiaQuickLocalidade', 'guiaQuickUnidadeBusca', 'guiaQuickAbertoPor', 'guiaQuickPonto'].forEach(function (id) {
                 const el = document.getElementById(id);
                 if (el) el.value = '';
             });
             guiaLimparSelecaoUnidades();
+            guiaLimparTiposOcorrencia();
+            guiaLimparSelecaoServicos();
 
             let cidadePre = '';
             (d.filtros || []).forEach(function (f) {
@@ -6444,6 +6516,44 @@
                             return;
                         }
                     }
+                    if (f.campo === 'tipo_servico' && !f.valor2 && f.valor && (f.op === 'em' || f.op === 'contem' || f.op === 'igual')) {
+                        const textoServico = String(f.valor);
+                        const partesServico = (f.op === 'em' && textoServico.indexOf('|') < 0)
+                            ? textoServico.split(/[;,]/)
+                            : (f.op === 'em' ? textoServico.split('|') : [textoServico]);
+                        const alvosServico = partesServico.map(function (v) { return normalizarTextoBusca(v); }).filter(Boolean);
+                        const caixasServico = Array.prototype.slice.call(document.querySelectorAll('#guiaQuickServicoLista .guia-servico-option'));
+                        const achadasServico = alvosServico.map(function (alvo) {
+                            return caixasServico.filter(function (el) { return normalizarTextoBusca(el.value) === alvo; })[0] || null;
+                        });
+                        // só vira caixa marcada se todos os nomes salvos existirem na lista; senão continua como filtro avançado
+                        if (alvosServico.length && achadasServico.every(Boolean)) {
+                            achadasServico.forEach(function (el) { el.checked = true; });
+                            guiaAtualizarContagemServicos();
+                            return;
+                        }
+                    }
+                    if (f.campo === 'tipo_ocorrencia' && !f.valor2 && f.valor && (f.op === 'em' || f.op === 'contem' || f.op === 'igual')) {
+                        const partesTipo = String(f.valor).split(/[;,]/).map(function (v) { return normalizarTextoBusca(v); }).filter(Boolean);
+                        const caixasTipo = Array.prototype.slice.call(document.querySelectorAll('#guiaQuickTipoLista .guia-tipo-option'));
+                        const marcarTipos = caixasTipo.filter(function (el) {
+                            const def = GUIA_TIPOS_OCORRENCIA.filter(function (t) { return t.rotulo === el.value; })[0];
+                            const nomes = (def ? def.valores : [el.value]).map(function (v) { return normalizarTextoBusca(v); });
+                            return partesTipo.some(function (p) { return nomes.indexOf(p) >= 0; });
+                        });
+                        // só vira caixa marcada se todos os termos salvos forem reconhecidos; senão continua como filtro avançado
+                        const reconhecidos = partesTipo.every(function (p) {
+                            return marcarTipos.some(function (el) {
+                                const def = GUIA_TIPOS_OCORRENCIA.filter(function (t) { return t.rotulo === el.value; })[0];
+                                return (def ? def.valores : [el.value]).map(function (v) { return normalizarTextoBusca(v); }).indexOf(p) >= 0;
+                            });
+                        });
+                        if (marcarTipos.length && reconhecidos) {
+                            marcarTipos.forEach(function (el) { el.checked = true; });
+                            guiaAtualizarContagemTipos();
+                            return;
+                        }
+                    }
                     if (f.campo === 'pe_afetado' && f.op === 'contem' && !f.valor2 && f.valor) {
                         const elPonto = document.getElementById('guiaQuickPonto');
                         const codigo = String(f.valor).trim();
@@ -6470,16 +6580,6 @@
                             elAberto.value = par;
                             return;
                         }
-                    }
-                    const alvoRapido = rapidosPorCampo[f.campo];
-                    const elRapido = alvoRapido ? document.getElementById(alvoRapido) : null;
-                    if (elRapido && f.op === 'contem' && !f.valor2 && !elRapido.value) {
-                        if (elRapido.tagName === 'SELECT' && !Array.prototype.some.call(elRapido.options, function (o) { return o.value === f.valor; })) {
-                            guiaAdicionarFiltro(f);
-                            return;
-                        }
-                        elRapido.value = f.valor || '';
-                        return;
                     }
                     guiaAdicionarFiltro(f);
                 });
