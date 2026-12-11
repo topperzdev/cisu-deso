@@ -1144,7 +1144,7 @@
                                 <div id="guiaQuickUnidadeLista" class="mt-2 max-h-52 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2">
                                     <p class="text-xs text-slate-500">Carregando lista de unidades...</p>
                                 </div>
-                                <p class="text-[11px] text-slate-500 mt-1">A lista usa as unidades sem data de desativação no cadastro enviado. Você pode marcar várias ao mesmo tempo.</p>
+                                <p class="text-[11px] text-slate-500 mt-1">Escolha uma localidade para ver suas ETAs e UDs ativas. Marque unidades para restringir a consulta.</p>
                             </div>
                             <div class="sm:col-span-2 lg:col-span-3">
                                 <label for="guiaQuickServicoBusca" class="block text-xs font-bold text-slate-700 mb-1">Tipo de serviço — marque um ou mais</label>
@@ -3262,6 +3262,7 @@
                     PONTOS_ENTREGA_BASE = result.unidades.map(u => ({ u: String(u.u || ''), m: String(u.m || ''), ids: Array.isArray(u.ids) ? u.ids.map(String) : [] }));
                     montarBlocoPontosFormulario({ resetar: false });
                     if (typeof guiaRenderLocalidade === 'function') guiaRenderLocalidade();
+                    guiaRenderUnidades();
                     if (typeof guiaRenderPontos === 'function') guiaRenderPontos();
                 }
             } catch (err) {
@@ -5856,11 +5857,8 @@
             const localidade = document.getElementById('guiaQuickLocalidade');
             if (localidade && !localidade.dataset.guiaEvento) {
                 localidade.addEventListener('change', function () {
-                    const ponto = document.getElementById('guiaQuickPonto');
-                    if (ponto && ponto.value) {
-                        const cidadePonto = guiaCidadeDoPonto(ponto.value);
-                        if (cidadePonto && cidadePonto !== localidade.value) ponto.value = '';
-                    }
+                    document.getElementById('guiaQuickUnidadeBusca').value = '';
+                    guiaRenderUnidades();
                     guiaRenderPontos();
                 });
                 localidade.dataset.guiaEvento = '1';
@@ -5868,17 +5866,13 @@
             const ponto = document.getElementById('guiaQuickPonto');
             if (ponto && !ponto.dataset.guiaEvento) {
                 ponto.addEventListener('change', function () {
-                    const cidadePonto = guiaCidadeDoPonto(ponto.value);
-                    const localidadeEl = document.getElementById('guiaQuickLocalidade');
-                    if (cidadePonto && localidadeEl && localidadeEl.value !== cidadePonto) {
-                        let existe = false;
-                        Array.prototype.some.call(localidadeEl.options, function (o) {
-                            if (o.value === cidadePonto) { existe = true; return true; }
-                            return false;
-                        });
-                        if (existe) localidadeEl.value = cidadePonto;
+                    const cidadePonto = ponto.selectedOptions[0]?.dataset.cidade;
+                    if (cidadePonto && !localidade.value) {
+                        localidade.value = cidadePonto;
+                        document.getElementById('guiaQuickUnidadeBusca').value = '';
+                        guiaRenderUnidades();
+                        guiaRenderPontos();
                     }
-                    guiaRenderPontos();
                 });
                 ponto.dataset.guiaEvento = '1';
             }
@@ -5938,7 +5932,10 @@
                 return;
             }
             const selecionadas = guiaUnidadesSelecionadas();
-            wrap.innerHTML = unidades.map(function (unidade) {
+            const cidade = document.getElementById('guiaQuickLocalidade').value;
+            const nomesDaCidade = cidade ? new Set((guiaMapaLocalidades()[cidade] || []).map(normalizarTextoBusca)) : null;
+            const visiveis = nomesDaCidade ? unidades.filter(u => nomesDaCidade.has(normalizarTextoBusca(u.nome))) : unidades;
+            wrap.innerHTML = visiveis.map(function (unidade) {
                 const nome = String(unidade.nome || '').trim();
                 const tipo = String(unidade.tipo || '').trim().toUpperCase();
                 const valorNormalizado = normalizarTextoBusca(tipo + ' ' + nome);
@@ -5950,6 +5947,7 @@
                     '<span class="text-xs text-slate-700">' + repEsc(nome) + '</span>' +
                     '</label>';
             }).join('');
+            if (!visiveis.length) wrap.textContent = 'Nenhuma unidade ativa vinculada a esta localidade.';
             guiaFiltrarUnidades();
             guiaAtualizarContagemUnidades();
         }
@@ -6022,6 +6020,8 @@
             guiaLimparSelecaoUnidades();
             guiaLimparTiposOcorrencia();
             guiaLimparSelecaoServicos();
+            guiaRenderUnidades();
+            guiaRenderPontos();
             repStatus('guiaStatus', 'Filtros removidos (inclusive os campos rápidos). O período, as colunas e o nome foram mantidos.', 'info');
         }
 
@@ -6189,42 +6189,44 @@
         }
 
         function guiaCodigoPonto(valor) {
-            return String(valor || '').split(' (')[0].trim();
+            return String(valor || '').split('(')[0].trim();
         }
 
-        function guiaCidadeDoPonto(valor) {
-            const alvo = String(valor || '').trim();
-            if (!alvo) return '';
-            const base = (typeof PONTOS_ENTREGA_BASE !== 'undefined' && PONTOS_ENTREGA_BASE) || [];
-            for (let i = 0; i < base.length; i++) {
-                const ids = (base[i] && base[i].ids) || [];
-                for (let j = 0; j < ids.length; j++) {
-                    if (String(ids[j] || '').trim() === alvo) return guiaMunicipioOficial(base[i].m);
-                }
-            }
-            return '';
+        function guiaRenderPontos() {
+            const seletor = document.getElementById('guiaQuickPonto');
+            const cidade = document.getElementById('guiaQuickLocalidade').value;
+            const anterior = seletor.value;
+            const pontos = new Map();
+            PONTOS_ENTREGA_BASE.forEach(function (unidade) {
+                const local = guiaMunicipioOficial(unidade.m);
+                if (cidade && cidade !== local) return;
+                unidade.ids.forEach(function (valor) {
+                    const ponto = String(valor).trim();
+                    if (!/^(?:[a-z]+\s*-\s*)?\d+$/i.test(guiaCodigoPonto(ponto))) return;
+                    if (!pontos.has(ponto)) pontos.set(ponto, local);
+                    else if (pontos.get(ponto) !== local) pontos.set(ponto, '');
+                });
+            });
+            seletor.replaceChildren(new Option('Todos', ''));
+            const nomes = Array.from(pontos.keys()).sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
+            nomes.forEach(function (ponto) {
+                const opcao = new Option(rotuloPontoEntrega(ponto), ponto);
+                opcao.dataset.cidade = pontos.get(ponto);
+                seletor.add(opcao);
+            });
+            if (pontos.has(anterior)) seletor.value = anterior;
         }
 
-        function guiaCidadeDasUnidades(valor) {
-            const alvo = String(valor || '').split(/[;,]/).map(function (s) {
-                return normalizarTextoBusca(s);
-            }).filter(Boolean);
+        function guiaCidadeDasUnidades(valor, localidade) {
+            const alvo = String(valor || '').split(/[;,]/).map(s => s.trim()).filter(Boolean);
             if (!alvo.length) return '';
             const mapa = guiaMapaLocalidades();
-            const cidades = Object.keys(mapa);
-            let melhor = '';
-            let melhorExtra = Infinity;
+            const cidades = localidade ? [localidade].filter(c => mapa[c]) : Object.keys(mapa);
             for (let i = 0; i < cidades.length; i++) {
-                const unidades = (mapa[cidades[i]] || []).map(function (u) { return normalizarTextoBusca(u); });
-                let contemTodas = true;
-                for (let j = 0; j < alvo.length && contemTodas; j++) {
-                    if (unidades.indexOf(alvo[j]) < 0) contemTodas = false;
-                }
-                if (!contemTodas) continue;
-                const extra = unidades.length - alvo.length;
-                if (extra < melhorExtra) { melhorExtra = extra; melhor = cidades[i]; }
+                const unidades = mapa[cidades[i]];
+                if (unidades.every(u => alvo.includes(u)) && alvo.every(u => unidades.includes(u))) return cidades[i];
             }
-            return melhor;
+            return '';
         }
 
         function guiaFiltrosRapidos() {
@@ -6232,7 +6234,7 @@
             const cidade = String((document.getElementById('guiaQuickLocalidade') || {}).value || '').trim();
             if (cidade) {
                 const unidades = guiaMapaLocalidades()[cidade] || [];
-                if (unidades.length) filtros.push({ campo: 'unidade', op: 'em', valor: unidades.join(',') });
+                if (unidades.length) filtros.push({ campo: 'unidade', op: 'em', valor: unidades.join(','), localidade: cidade });
             }
             const unidadesSelecionadas = guiaUnidadesSelecionadas();
             if (unidadesSelecionadas.length) {
@@ -6263,7 +6265,7 @@
 
         function guiaColetarDef() {
             const filtros = [];
-            const chaveFiltro = function (f) { return JSON.stringify([f.campo, f.op, f.valor || '', f.valor2 || '']); };
+            const chaveFiltro = function (f) { return JSON.stringify([f.campo, f.op, f.valor || '', f.valor2 || '', f.localidade || '']); };
             const vistos = {};
             guiaFiltrosRapidos().forEach(function (f) {
                 const k = chaveFiltro(f);
@@ -6413,6 +6415,8 @@
             guiaLimparSelecaoUnidades();
             guiaLimparTiposOcorrencia();
             guiaLimparSelecaoServicos();
+            guiaRenderUnidades();
+            guiaRenderPontos();
             const filtros = document.getElementById('guiaFiltros');
             if (filtros) { filtros.innerHTML = ''; guiaAdicionarFiltro(); }
             const ordem = document.getElementById('guiaOrdem');
@@ -6482,35 +6486,32 @@
             guiaLimparTiposOcorrencia();
             guiaLimparSelecaoServicos();
 
-            let cidadePre = '';
-            (d.filtros || []).forEach(function (f) {
-                if (cidadePre || !f) return;
-                if (f.campo === 'unidade' && f.op === 'em' && !f.valor2 && f.valor) {
-                    cidadePre = guiaCidadeDasUnidades(f.valor);
+            let filtroCidade;
+            for (const f of d.filtros || []) {
+                if (f.campo !== 'unidade' || f.op !== 'em' || !f.valor) continue;
+                // Consultas antigas guardam só os nomes. Uma unidade isolada
+                // deve continuar marcada individualmente, mesmo sendo a única da cidade.
+                if (!f.localidade && !/[,;]/.test(f.valor)) continue;
+                const cidade = guiaCidadeDasUnidades(f.valor, f.localidade);
+                if (cidade) {
+                    document.getElementById('guiaQuickLocalidade').value = cidade;
+                    filtroCidade = f;
+                    break;
                 }
-            });
-            if (cidadePre) {
-                const elCidadePre = document.getElementById('guiaQuickLocalidade');
-                if (elCidadePre) elCidadePre.value = cidadePre;
-                guiaRenderPontos();
             }
+            guiaRenderUnidades();
+            guiaRenderPontos();
 
             const filtros = document.getElementById('guiaFiltros');
             if (filtros) {
                 filtros.innerHTML = '';
                 (d.filtros || []).forEach(function (f) {
+                    if (f === filtroCidade) return;
                     if (f.campo === 'unidade' && f.op === 'em' && !f.valor2 && f.valor) {
-                        const cidade = guiaCidadeDasUnidades(f.valor);
-                        const elCidade = document.getElementById('guiaQuickLocalidade');
-                        const temOpcao = elCidade && Array.prototype.some.call(elCidade.options, function (o) { return o.value === cidade; });
-                        if (cidade && elCidade && temOpcao) {
-                            if (!elCidade.value) elCidade.value = cidade;
-                            return;
-                        }
                         const valoresUnidade = String(f.valor).split(/[;,]/).map(function (v) { return v.trim(); }).filter(Boolean);
                         const caixasUnidade = Array.prototype.slice.call(document.querySelectorAll('#guiaQuickUnidadeLista .guia-unidade-option'));
                         const caixasEncontradas = caixasUnidade.filter(function (el) { return valoresUnidade.indexOf(el.value) >= 0; });
-                        if (valoresUnidade.length && caixasEncontradas.length === valoresUnidade.length) {
+                        if (!guiaUnidadesSelecionadas().length && valoresUnidade.length && caixasEncontradas.length === valoresUnidade.length) {
                             caixasEncontradas.forEach(function (el) { el.checked = true; });
                             guiaAtualizarContagemUnidades();
                             return;
