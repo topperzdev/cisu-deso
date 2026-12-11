@@ -1135,7 +1135,7 @@
                             </div>
                             <div class="sm:col-span-2 lg:col-span-3">
                                 <label for="guiaQuickUnidadeBusca" class="block text-xs font-bold text-slate-700 mb-1">Unidade — selecione uma ou mais ETAs/UDs</label>
-                                <input id="guiaQuickUnidadeBusca" type="search" oninput="guiaFiltrarUnidades()" placeholder="Pesquisar ETA ou UD..." class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                <input id="guiaQuickUnidadeBusca" type="search" oninput="guiaFiltrarUnidades()" placeholder="Pesquisar por unidade, time ou ID..." class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
                                 <div class="flex flex-wrap items-center gap-2 mt-2">
                                     <button type="button" onclick="guiaMarcarUnidadesVisiveis()" class="text-xs font-bold text-blue-700 hover:text-blue-900">Marcar unidades visíveis</button>
                                     <button type="button" onclick="guiaLimparSelecaoUnidades()" class="text-xs font-bold text-slate-600 hover:text-slate-900">Limpar seleção</button>
@@ -1144,7 +1144,7 @@
                                 <div id="guiaQuickUnidadeLista" class="mt-2 max-h-52 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2">
                                     <p class="text-xs text-slate-500">Carregando lista de unidades...</p>
                                 </div>
-                                <p class="text-[11px] text-slate-500 mt-1">Escolha uma localidade para ver suas ETAs e UDs ativas. Marque unidades para restringir a consulta.</p>
+                                <p class="text-[11px] text-slate-500 mt-1">Escolha uma localidade para ver as ETAs e UDs vinculadas a ela. Marque unidades para restringir a consulta.</p>
                             </div>
                             <div class="sm:col-span-2 lg:col-span-3">
                                 <label for="guiaQuickServicoBusca" class="block text-xs font-bold text-slate-700 mb-1">Tipo de serviço — marque um ou mais</label>
@@ -1945,172 +1945,164 @@
         let cisuRequestSeq = 0;
 
         // ==========================================================
-        // PONTOS DE ENTREGA DAS UNIDADES — SEÇÃO 3 DA FICHA DE REGISTRO CISU
-        // FONTE: planilha "Cadastro Chatwoot - 03/26 - Dados" (Planilha de Wendell).
-        // Campo "m" = Município/Localidade da unidade: auto-preenche "Cidade /
-        // Localidade" no formulário e na ficha em PDF quando a unidade é informada.
-        // Para ATUALIZAR: (1) edite a lista abaixo no formato
-        // { u: "Nome da Unidade", m: "Município/Localidade", ids: ["ID1 (...)", "ID2 (...)"] }, ou
-        // (2) crie a aba "PontosEntrega" na planilha central (colunas: A =
-        // Unidade; B = Município/Localidade; C em diante = "Lista dos Id's") e configure no
-        // Apps Script a ação ?acao=pontos_entrega (ver carregarPontosEntregaDaPlanilha()).
-        // Casos pendentes na régua (pontos não definidos ficam em modo livre):
-        // ETA Curralinho 1 e 2 ("????????????"), Iguá Saneamento ("-") e UDs
-        // Ilha do Ouro / Quirino / Aningas P1 ("NOVO (A DEFINIR)").
-        // ==========================================================
-        let PONTOS_ENTREGA_BASE = [
-            { u: "ETA Abaís", m: "Estância", ids: ["M-161 (Saída do REL)"] },
-            { u: "ETA Água Branca", m: "Cristinápolis", ids: ["S-160 (Saída do REL)"] },
-            { u: "ETA Alto Sertão (EE1)", m: "Porto da Folha", ids: ["N-078 (Saída do RAP da EEA1)", "N-079 (Saída da EEA1)"] },
-            { u: "ETA Alto Sto Antônio", m: "Neópolis", ids: ["N-058 (Saída do REL)"] },
-            { u: "ETA Arauá", m: "Arauá", ids: ["S-152 (Saída REL)", "S-153 (Saída EEAT)"] },
-            { u: "ETA Areia Branca", m: "Areia Branca", ids: ["CO-099 (Saída EEAT)"] },
-            { u: "ETA Ass. Cajueiro", m: "Poço Redondo", ids: ["N-098 (Saída da EEA1)"] },
-            { u: "ETA Bonsucesso", m: "Poço Redondo", ids: ["N-088 (Saída do REL)"] },
-            { u: "ETA Boquim", m: "Boquim", ids: ["S-183 (Saída da REL-1)"] },
-            { u: "ETA Borda Mata - Canhoba", m: "Canhoba", ids: ["N-094 (Saída do REL)"] },
-            { u: "ETA Brandão/Escurial", m: "Gararu", ids: ["NOVO (Saída do RAP)"] },
-            { u: "ETA Brejão dos Negros", m: "Brejo Grande", ids: ["N-039 (Saída do REL)"] },
-            { u: "ETA Brejo Grande", m: "Brejo Grande", ids: ["N-022 (Saída do REL)"] },
-            { u: "ETA Cabrita", m: "São Cristovão", ids: ["M-008 (Saída do RAP)"] },
-            { u: "ETA Cajaíba", m: "Itabaiana", ids: ["CO-103 (Saída da EEAT – Itabaiana)", "CO-104 (Saída da EEAT– Campo do Brito/Macambira/São Domingos)", "CO-105 (Saída da REL– Povoado Mangabeiras)"] },
-            { u: "ETA Cajueiro", m: "Poço Redondo", ids: ["N-093 (Saída do REL)"] },
-            { u: "ETA Canindé SF", m: "Canindé de São Francisco", ids: ["N-081 (Saída da EEAT - Povoados)", "N-082 (Saída do REL - Sede da Cidade)"] },
-            { u: "ETA Caueira", m: "Itaporanga D'Ajuda", ids: ["M-165 (Saída do REL)"] },
-            { u: "ETA Crasto", m: "Santa Luzia", ids: ["S-178 (Saída do RAP)"] },
-            { u: "ETA Cristinápolis", m: "Cristinápolis", ids: ["S-154 (Saída do REL)"] },
-            { u: "ETA Gararu", m: "Gararu", ids: ["N-083 (Saída EEAT - Povoado Oiteiros)", "N-084 (Saída EEAT)"] },
-            { u: "ETA Genipatuba/Cabaceiro", m: "Gararu", ids: ["N-091 (Saída do REL)"] },
-            { u: "ETA Ibura 1", m: "Nossa Senhora do Socorro", ids: ["M-010 (Saída da EEAT)"] },
-            { u: "ETA Ibura 2", m: "Nossa Senhora do Socorro", ids: ["M-011 (Saída da EEAT)"] },
-            { u: "ETA Ilha das Flores", m: "Ilha das Flores", ids: ["N-023 (Saída do REL)"] },
-            { u: "ETA Itaporanga", m: "Itaporanga D'Ajuda", ids: ["M-134 (Saída do RAP)", "M-135 (Saída do REL)"] },
-            { u: "ETA Jabiberi", m: "Tobias Barreto", ids: ["S-145 (Saída do REL)"] },
-            { u: "ETA Jacaré-Curituba", m: "Canindé de São Francisco", ids: ["N-086 (Saída REL)", "N-087 (Saída EEA2)"] },
-            { u: "ETA Japoatã", m: "Japoatã", ids: ["N-028 Saída do REL-1)"] },
-            { u: "ETA Jatobá", m: "Barra dos Coqueiros", ids: ["M-016 (Saída do REL)"] },
-            { u: "ETA João Ednaldo R0", m: "Nossa Senhora do Socorro", ids: ["M-001 (Saída do RAP - R0-Bugio e Itacanema)", "M-002 (Saída do RAP - R0- EE3)", "M-003 (Saída da EEAT - R0-R2)", "M-004 (Saída da EEAT - R0-R8)"] },
-            { u: "ETA Lagoa Primeira", m: "Gararu", ids: ["N-092 (Saída do REL)"] },
-            { u: "ETA Lagoa Redonda", m: "Pirambu", ids: ["M-064 (Saída do REL)"] },
-            { u: "ETA Malhada dos Bois", m: "Malhada dos Bois", ids: ["N-030 (Saída do REL)"] },
-            { u: "ETA Malhador", m: "Malhador", ids: ["CO-129 (Saída da EEAT-1)"] },
-            { u: "ETA N. S. Dores", m: "Nossa Senhora das Dores", ids: ["CO-018 (Saída do REL-1)"] },
-            { u: "ETA Neópolis", m: "Neópolis", ids: ["N-026 (Saída do REL)", "N-027 (Saída do RAP)"] },
-            { u: "ETA Niterói/Mucambo", m: "Porto da Folha", ids: ["N-096 (Saída da EEAT-2)", "N-097 (Saída REL)"] },
-            { u: "ETA O. Teixeira/Siri", m: "Nossa Senhora do Socorro", ids: ["M-012 (Saída dos RAP's)", "M-013 (Saída do RAP - Taiçoca 1)", "M-014 (Saída da EEAT - Taiçoca 2)"] },
-            { u: "ETA Pedrinhas", m: "Pedrinhas", ids: ["CO-100 (Saída do REL)"] },
-            { u: "ETA Piauit. I", m: "Salgado", ids: ["S-140 (Saída da EAT-01 junto à ETA-01)"] },
-            { u: "ETA Piauit. II", m: "Salgado", ids: ["S-141 (Saída da EAT-15 junto à ETA-03)"] },
-            { u: "ETA Pindoba", m: "Neópolis", ids: ["N-059 (Saída do RAP)"] },
-            { u: "ETA Pirambu", m: "Pirambu", ids: ["M-019 (Saída do REL)"] },
-            { u: "ETA Poxim", m: "Aracaju", ids: ["N-052 (Saída do Poço 1)"] },
-            { u: "ETA Propriá", m: "Propriá", ids: ["N-031 (Saída da EEAT - DIP)", "N-032 (Saída do REL - Cedro)", "N-033 (Saída do REL - Telha)", "N-034 (Saída do REL - Parte Alta)", "N-035 (Saída do REL - Povoado São Pedro)", "N-037 (Saída do RAP - Conjunto Viva)"] },
-            { u: "ETA Riachuelo", m: "Riachuelo", ids: ["CO-124 (Saída do RAP-1)", "CO-126 (Saída do REL)"] },
-            { u: "ETA Ribeira", m: "Itabaiana", ids: ["CO-101 (Saída do RAP)"] },
-            { u: "ETA Saco", m: "Estância", ids: ["M-162 (Saída do REL)"] },
-            { u: "ETA Santa Cruz", m: "Propriá", ids: ["N-066 (Saída do RAP - Povoado Santa Cruz)", "N-067 (Saída REL - Povoados Boa Esperança, Pau da Marreca e Alemanha)", "N-069 (Saída EEA - Povoado São Miguel)", "N-070 (Saída EEAT - Povoados Mussuípe e Soldeiro)"] },
-            { u: "ETA Sapé", m: "Itaporanga D'Ajuda", ids: ["M-137 (Saída do REL)"] },
-            { u: "ETA Saramem", m: "Brejo Grande", ids: ["N-038 (Saída do REL)"] },
-            { u: "ETA Saúde", m: "Santana do São Francisco", ids: ["N-071 (Saída do REL)"] },
-            { u: "ETA Semiárido EE1A", m: "Porto da Folha", ids: ["N-080 (Saída da EEAT1-A)"] },
-            { u: "ETA Serrão/Jenipapo", m: "Ilha das Flores", ids: ["N-041 (Saída do REL)"] },
-            { u: "ETA Sertaneja A200", m: "Amparo do São Francisco", ids: ["N-076 (Saída da EEAT)", "N-077 (Saída do RAP)"] },
-            { u: "ETA Siriri", m: "Siriri", ids: ["CO-017 (Saída da EEAT-1)"] },
-            { u: "ETA Sto Amaro Brotas", m: "Santo Amaro das Brotas", ids: ["M-120 (Saída do REL-1)"] },
-            { u: "ETA Tobias Barreto", m: "Tobias Barreto", ids: ["S-143 (Saída da RAP - Conj. Roma)", "S-144 (Saída da RAP - Conj. Agripino)", "S-146 (Saída do REL-1 - Sede da Cidade)"] },
-            { u: "ETA Umbaúba", m: "Umbaúba", ids: ["S-147 (Saída do REL-1 - Umbaúba)", "S-148 (Saída da EEAT-1 - Itabaianinha e Tomar do Gerú)"] },
-            { u: "ETA Curralinho 1 (Velha)", m: "Poço Redondo", ids: [] },
-            { u: "ETA Curralinho 2 (Nova)", m: "Poço Redondo", ids: [] },
-            { u: "UD Ilha do Ouro", m: "Porto da Folha", ids: ["NOVO (A DEFINIR)"] },
-            { u: "UD Adique", m: "Malhador", ids: ["NOVO (Saída do poço 1+2)"] },
-            { u: "UD Água Vermelha", m: "Neópolis", ids: ["NOVO (Saída do poço 1)"] },
-            { u: "UD Aguilhadas", m: "Pirambu", ids: ["NOVO (Saída do REL)"] },
-            { u: "UD Alagamar", m: "Pirambu", ids: ["M-063 (Saída do Poço)"] },
-            { u: "UD Alecrim", m: "Malhador", ids: ["NOVO (Saída do poço 1A)"] },
-            { u: "UD Amargosa", m: "Poço Verde", ids: ["S-177 (Saída do REL-1)"] },
-            { u: "UD Badajós", m: "Japaratuba", ids: ["M-042 (Saída do Poço 1)"] },
-            { u: "UD Balneário - Rosário", m: "Rosário do Catete", ids: ["CO-191 (Saída do Poço 1)"] },
-            { u: "UD Borda Mata - Dores", m: "Nossa Senhora das Dores", ids: ["NOVO (Saída do Poço 3)"] },
-            { u: "UD Brasília - P1", m: "Lagarto", ids: ["S-170 (Saída do Poço 1)"] },
-            { u: "UD Brasília - P2A", m: "Lagarto", ids: ["S-189 (Saída do Poço 2A"] },
-            { u: "UD Brasília - P3", m: "Lagarto", ids: ["S-190 (Saída do Poço 3)"] },
-            { u: "UD C. Grande P1", m: "Nossa Senhora das Dores", ids: ["CO-060 (Saída do Poço 1)"] },
-            { u: "UD C. Grande P2", m: "Nossa Senhora das Dores", ids: ["N-186 (Saída do Poço 2)"] },
-            { u: "UD Cágados", m: "Aquidabã", ids: ["NOVO (Saída da Caixa de Passagem)"] },
-            { u: "UD Camará", m: "Japaratuba", ids: ["N-043 (Saída do poço 1)"] },
-            { u: "UD Candeias", m: "Moita Bonita", ids: ["CO-130 (Saída do REL)"] },
-            { u: "UD Casa Caiada", m: "Arauá", ids: ["S-157 (Saída do REL)"] },
-            { u: "UD Cipó", m: "Rosário do Catete", ids: ["NOVO (Saída do Poço 1)"] },
-            { u: "UD Convento", m: "Indiaroba", ids: ["S-163 (Saída do Poço 1)"] },
-            { u: "UD Curralinho", m: "Aquidabã", ids: ["NOVO (Saída do Poço 1+1A)"] },
-            { u: "UD Divina Pastora", m: "Divina Pastora", ids: ["CO-128 (Saída da EEAT da Caixa de Reunião)"] },
-            { u: "UD Dom Helder", m: "Itaporanga D'Ajuda", ids: ["M-168 (Saída do Poço 1)"] },
-            { u: "UD Espinheiro", m: "Japoatã", ids: ["N-050 (Saída do Poço 1)"] },
-            { u: "UD Est. do Rapouso", m: "Pacatuba", ids: ["N-061 M-168 (Saída do Poço 1)"] },
-            { u: "UD Estancinha", m: "Lagarto", ids: ["S-169 (Saída do REL)"] },
-            { u: "UD Fonte Padres", m: "Divina Pastora", ids: ["CO-127 (Saída da EEAT)"] },
-            { u: "UD Forges", m: "Japaratuba", ids: ["M-044 (Saída do Poço)"] },
-            { u: "UD General Maynard", m: "General Maynard", ids: ["M-045 (Saída do Poço)"] },
-            { u: "UD Ginásio/Lagoa Carão", m: "Santa Rosa de Lima", ids: ["NOVO (Saída da Caixa de Reunião)"] },
-            { u: "UD Indiaroba", m: "Indiaroba", ids: ["S-155 (Saída da Caixa de Reunião)"] },
-            { u: "UD Japaratuba Prata", m: "Japaratuba", ids: ["M-047 (Saída para Povoados)", "M-049 (Saída para Sede da Cidade)"] },
-            { u: "UD Jenipapo", m: "Lagarto", ids: ["S-173 (Saída do REL)"] },
-            { u: "UD Ladeirinhas - P1", m: "Japoatã", ids: ["N-051 (Saída do Poço 1)"] },
-            { u: "UD Ladeirinhas - P2", m: "Japoatã", ids: ["N-185 (Saída do Poço 2)"] },
-            { u: "UD Lagoa Tamborins", m: "São Miguel do Aleixo", ids: ["NOVO (Saída do Poço)"] },
-            { u: "UD Laranjeiras", m: "Laranjeiras", ids: ["CO-114 (Saída do RAP-1)"] },
-            { u: "UD Luiza Mahin", m: "Itaporanga D'Ajuda", ids: ["M-166 (Saída do Poço 1)"] },
-            { u: "UD Mariquita- P1", m: "Lagarto", ids: ["S-172 (Saída do Poço 1)"] },
-            { u: "UD Mariquita- P2", m: "Lagarto", ids: ["S-188 (Saída do Poço 2)"] },
-            { u: "UD Maruim", m: "Maruim", ids: ["CO-121 (Saída da EEAT - João XXIII)", "CO-122 (Saída da EEAT - Lachez)", "CO-123 (Saída da EEAT - Maísa)"] },
-            { u: "UD Mata do Cipó", m: "Siriri", ids: ["NOVO (Saída do Poço 1)"] },
-            { u: "UD Moita Bonita", m: "Moita Bonita", ids: ["CO-113 (Saída da EEAT)"] },
-            { u: "UD Mulungu", m: "São Domingos", ids: ["NOVO (Saída do Poço 1)"] },
-            { u: "UD Mundo Novo", m: "Japaratuba", ids: ["M-045 (Saída do Poço)"] },
-            { u: "UD Muribeca", m: "Muribeca", ids: ["N-055 (Saída EEAT - Parte Alta)", "N-056 (Saída do REL-1)"] },
-            { u: "UD Oiteiros", m: "Nossa Senhora do Socorro", ids: ["M-015 (Saída do REL)"] },
-            { u: "UD P. Mangues", m: "Pacatuba", ids: ["N-062 (Saída do Poço 3)"] },
-            { u: "UD Pacatuba", m: "Pacatuba", ids: ["N-020 (Saída do RAP-1)", "N-021 (Saída EEAT)"] },
-            { u: "UD Pastor", m: "Boquim", ids: ["S-159 (Saída da REL)"] },
-            { u: "UD Pastora", m: "Laranjeiras", ids: ["CO-116 (Saída do REL)"] },
-            { u: "UD Pe Josimo/Darcy Ribeiro", m: "Itaporanga D'Ajuda", ids: ["M-167 (Saída do Poço 1)"] },
-            { u: "UD Pedrinhas - A. Branca", m: "Areia Branca", ids: ["CO-100 (Saída do REL)"] },
-            { u: "UD Poço dos Bois", m: "Cedro de São João", ids: ["N-040 (Saída dos Poços 1 e 2)"] },
-            { u: "UD Poço Verde", m: "Poço Verde", ids: ["S-174 (Saída do REL)"] },
-            { u: "UD Poços", m: "Arauá", ids: ["S-156 (Saída do REL)"] },
-            { u: "UD Pontal", m: "Indiaroba", ids: ["S-187 (Saída RAP)"] },
-            { u: "UD Poxim", m: "Japoatã", ids: ["N-052 (Saída do Poço 2)"] },
-            { u: "UD Quirino", m: "Lagarto", ids: ["NOVO (A DEFINIR)"] },
-            { u: "UD Rainha Anjos", m: "Poço Verde", ids: ["S-182 (Saída do Poço 1)"] },
-            { u: "UD Ribeirópolis", m: "Ribeirópolis", ids: ["NOVO (Saída do Poço 18)"] },
-            { u: "UD Ribeirópolis P12", m: "Ribeirópolis", ids: ["CO-107 (Saída do Poço 12)"] },
-            { u: "UD Ribeirópolis P14", m: "Ribeirópolis", ids: ["CO-108 (Saída do Poço 14 - Escola)"] },
-            { u: "UD Rio Real", m: "Poço Verde", ids: ["S-176 (Saída do Poço)"] },
-            { u: "UD Rosário", m: "Rosário do Catete", ids: ["CO-118 (Saída do RAP-1)", "CO-118 (Saída do REL-1)"] },
-            { u: "UD S. Machado - P18", m: "Ribeirópolis", ids: ["CO-110 (Saída do Poço 18)"] },
-            { u: "UD MB4", m: "Moita Bonita", ids: ["CO-112 (Saída do Poço 4)"] },
-            { u: "UD S. Machado - P9", m: "Ribeirópolis", ids: ["CO-109 (Saída do Poço 9)"] },
-            { u: "UD Salgado", m: "Salgado", ids: ["S-138 (Saída da EEAT-1)"] },
-            { u: "UD Santa Luzia", m: "Santa Luzia do Intanhy", ids: ["S-179 (Saída do REL-1)"] },
-            { u: "UD Santana SF", m: "Santana do São Francisco", ids: ["N-072 (Saída do Poço 1)", "N-073 (Saída dos Poços 4+5+6)"] },
-            { u: "UD São Francisco", m: "São Francisco", ids: ["N-075 (Saída do REL-1)"] },
-            { u: "UD Sibaldi", m: "Japaratuba", ids: ["M-046 (Saída do Poço)"] },
-            { u: "UD Sta Rosa Lima", m: "Santa Rosa de Lima", ids: ["CO-131 (Saída da EEAT ou da Caixa de Reunião)"] },
-            { u: "UD Tabuleiro", m: "Arauá", ids: ["S-158 (Saída do Poço 1)"] },
-            { u: "UD Tatu", m: "Japoatã", ids: ["N-053 (Saída do Poço 1)"] },
-            { u: "UD Terra Caída", m: "Indiaroba", ids: ["S-164 (Saída do RAP)"] },
-            { u: "UD Tubarão", m: "Santo Amaro das Brotas", ids: ["NOVO (Saída do Poço 4)"] },
-            { u: "UD Urubu Grande", m: "Lagarto", ids: ["S-171 (Saída do REL)"] },
-            { u: "UD Zumbi/Jureminha", m: "Ribeira do Amparo / BA", ids: ["NOVO (Saída do REL)"] },
-            { u: "UD Mangue Grande", m: "Lagarto", ids: ["NOVO (Saída do Poço 1)"] },
-            { u: "UD Poço 02- 17de Março", m: "Aracaju", ids: ["NOVO (Saída do Poço 2)"] },
-            { u: "UD Poço 05- 17de Março", m: "Aracaju", ids: ["NOVO (Saída do Poço 5)"] },
-            { u: "UD LAR10", m: "Laranjeiras", ids: ["NOVO (Saída do Poço 10)"] },
-            { u: "UD RIB18", m: "Ribeirópolis", ids: ["NOVO (Saída do Poço 18)"] },
-            { u: "UD RIB19", m: "Ribeirópolis", ids: ["NOVO (Saída do Poço 19)"] },
-            { u: "UD Aningas - P1", m: "Pirambu", ids: ["NOVO (A DEFINIR)"] },
-            { u: "Iguá Saneamento", m: "", ids: ["-"] },
+        // Cadastro principal de canais, times e pontos de entrega.
+        // Fonte: Cadastro Chatwoot - 03.26 - Dados.csv (colunas CANAIS, Município ETA/UD,
+        // Imbox, team_id, TIMES, Qtd Macros e a lista de IDs da planilha de Wendell).
+        const CADASTRO_CHATWOOT = [
+            {"u": "UD Ilha do Ouro", "m": "Porto da Folha", "inbox_id": 164, "team_id": 162, "time": "ud_ilha_do_ouro", "macros": 1, "ids": ["NOVO (A DEFINIR)"]},
+            {"u": "ETA Abaís", "m": "Estância", "inbox_id": 23, "team_id": 20, "time": "eta_abais", "macros": 1, "ids": ["M-161 (Saída do REL)"]},
+            {"u": "ETA Água Branca", "m": "Cristinápolis", "inbox_id": 129, "team_id": 127, "time": "eta_agua_branca", "macros": 1, "ids": ["S-160 (Saída do REL)"]},
+            {"u": "ETA Alto Sertão (EE1)", "m": "Porto da Folha", "inbox_id": 42, "team_id": 39, "time": "eta_alto_sertao_ee1", "macros": 2, "ids": ["N-078 (Saída do RAP da EEA1)", "N-079 (Saída da EEA1)"]},
+            {"u": "ETA Alto Sto Antônio", "m": "Neópolis", "inbox_id": 61, "team_id": 58, "time": "eta_alto_sto_antonio", "macros": 1, "ids": ["N-058 (Saída do REL)"]},
+            {"u": "ETA Arauá", "m": "Arauá", "inbox_id": 120, "team_id": 118, "time": "eta_araua", "macros": 2, "ids": ["S-152 (Saída REL)", "S-153 (Saída EEAT)"]},
+            {"u": "ETA Areia Branca", "m": "Areia Branca", "inbox_id": 7, "team_id": 4, "time": "eta_areia_branca", "macros": 1, "ids": ["CO-099 (Saída EEAT)"]},
+            {"u": "ETA Ass. Cajueiro", "m": "Poço Redondo", "inbox_id": 40, "team_id": 37, "time": "eta_ass_cajueiro", "macros": 1, "ids": ["N-098 (Saída da EEA1)"]},
+            {"u": "ETA Bonsucesso", "m": "Poço Redondo", "inbox_id": 41, "team_id": 38, "time": "eta_bonsucesso", "macros": 1, "ids": ["N-088 (Saída do REL)"]},
+            {"u": "ETA Boquim", "m": "Boquim", "inbox_id": 116, "team_id": 114, "time": "eta_boquim", "macros": 1, "ids": ["S-183 (Saída da REL-1)"]},
+            {"u": "ETA Borda Mata - Canhoba", "m": "Canhoba", "inbox_id": 48, "team_id": 45, "time": "eta_borda_mata_canhoba", "macros": 1, "ids": ["N-094 (Saída do REL)"]},
+            {"u": "ETA Brandão/Escurial", "m": "Gararu", "inbox_id": 47, "team_id": 44, "time": "eta_brandao_escurial", "macros": 1, "ids": ["NOVO (Saída do RAP)"]},
+            {"u": "ETA Brejão dos Negros", "m": "Brejo Grande", "inbox_id": 73, "team_id": 71, "time": "eta_brejao_dos_negros", "macros": 1, "ids": ["N-039 (Saída do REL)"]},
+            {"u": "ETA Brejo Grande", "m": "Brejo Grande", "inbox_id": 75, "team_id": 73, "time": "eta_brejo_grande", "macros": 1, "ids": ["N-022 (Saída do REL)"]},
+            {"u": "ETA Cabrita", "m": "São Cristovão", "inbox_id": 15, "team_id": 12, "time": "eta_cabrita", "macros": 1, "ids": ["M-008 (Saída do RAP)"]},
+            {"u": "ETA Cajaíba", "m": "Itabaiana", "inbox_id": 89, "team_id": 87, "time": "eta_cajaiba", "macros": 3, "ids": ["CO-103 (Saída da EEAT – Itabaiana)", "CO-104 (Saída da EEAT– Campo do Brito/Macambira/São Domingos)", "CO-105 (Saída da REL– Povoado Mangabeiras)"]},
+            {"u": "ETA Cajueiro", "m": "Poço Redondo", "inbox_id": 37, "team_id": 34, "time": "eta_cajueiro", "macros": 1, "ids": ["N-093 (Saída do REL)"]},
+            {"u": "ETA Canindé SF", "m": "Canindé de São Francisco", "inbox_id": 35, "team_id": 32, "time": "eta_caninde_sf", "macros": 2, "ids": ["N-081 (Saída da EEAT - Povoados)", "N-082 (Saída do REL - Sede da Cidade)"]},
+            {"u": "ETA Caueira", "m": "Itaporanga D'Ajuda", "inbox_id": 22, "team_id": 19, "time": "eta_caueira", "macros": 1, "ids": ["M-165 (Saída do REL)"]},
+            {"u": "ETA Crasto", "m": "Santa Luzia", "inbox_id": 124, "team_id": 122, "time": "eta_crasto", "macros": 1, "ids": ["S-178 (Saída do RAP)"]},
+            {"u": "ETA Cristinápolis", "m": "Cristinápolis", "inbox_id": 128, "team_id": 126, "time": "eta_cristinapolis", "macros": 1, "ids": ["S-154 (Saída do REL)"]},
+            {"u": "ETA Gararu", "m": "Gararu", "inbox_id": 44, "team_id": 41, "time": "eta_gararu", "macros": 2, "ids": ["N-083 (Saída EEAT - Povoado Oiteiros)", "N-084 (Saída EEAT)"]},
+            {"u": "ETA Genipatuba/Cabaceiro", "m": "Gararu", "inbox_id": 45, "team_id": 42, "time": "eta_genipatuba_cabaceiro", "macros": 1, "ids": ["N-091 (Saída do REL)"]},
+            {"u": "ETA Ibura 1", "m": "Nossa Senhora do Socorro", "inbox_id": 12, "team_id": 9, "time": "eta_ibura_1", "macros": 1, "ids": ["M-010 (Saída da EEAT)"]},
+            {"u": "ETA Ibura 2", "m": "Nossa Senhora do Socorro", "inbox_id": 13, "team_id": 10, "time": "eta_ibura_2", "macros": 1, "ids": ["M-011 (Saída da EEAT)"]},
+            {"u": "ETA Ilha das Flores", "m": "Ilha das Flores", "inbox_id": 71, "team_id": 69, "time": "eta_ilha_das_flores", "macros": 1, "ids": ["N-023 (Saída do REL)"]},
+            {"u": "ETA Itaporanga", "m": "Itaporanga D'Ajuda", "inbox_id": 20, "team_id": 17, "time": "eta_itaporanga", "macros": 2, "ids": ["M-134 (Saída do RAP)", "M-135 (Saída do REL)"]},
+            {"u": "ETA Jabiberi", "m": "Tobias Barreto", "inbox_id": 135, "team_id": 133, "time": "eta_jabiberi", "macros": 1, "ids": ["S-145 (Saída do REL)"]},
+            {"u": "ETA Jacaré-Curituba", "m": "Canindé de São Francisco", "inbox_id": 36, "team_id": 33, "time": "eta_jacare_curituba", "macros": 2, "ids": ["N-086 (Saída REL)", "N-087 (Saída EEA2)"]},
+            {"u": "ETA Japoatã", "m": "Japoatã", "inbox_id": 68, "team_id": 65, "time": "eta_japoata", "macros": 1, "ids": ["N-028 Saída do REL-1)"]},
+            {"u": "ETA Jatobá", "m": "Barra dos Coqueiros", "inbox_id": 16, "team_id": 13, "time": "eta_jatoba", "macros": 1, "ids": ["M-016 (Saída do REL)"]},
+            {"u": "ETA João Ednaldo R0", "m": "Nossa Senhora do Socorro", "inbox_id": 10, "team_id": 7, "time": "eta_joao_ednaldo_r0", "macros": 4, "ids": ["M-001 (Saída do RAP - R0-Bugio e Itacanema)", "M-002 (Saída do RAP - R0-EE3)", "M-003 (Saída da EEAT - R0-R2)", "M-004  (Saída da EEAT - R0-R8)"]},
+            {"u": "ETA Lagoa Primeira", "m": "Gararu", "inbox_id": 46, "team_id": 43, "time": "eta_lagoa_primeira", "macros": 1, "ids": ["N-092 (Saída do REL)"]},
+            {"u": "ETA Lagoa Redonda", "m": "Pirambu", "inbox_id": 26, "team_id": 23, "time": "eta_lagoa_redonda", "macros": 1, "ids": ["M-064 (Saída do REL)"]},
+            {"u": "ETA Malhada dos Bois", "m": "Malhada dos Bois", "inbox_id": 54, "team_id": 51, "time": "eta_malhada_dos_bois", "macros": 1, "ids": ["N-030 (Saída do REL)"]},
+            {"u": "ETA Malhador", "m": "Malhador", "inbox_id": 87, "team_id": 85, "time": "eta_malhador", "macros": 1, "ids": ["CO-129 (Saída da EEAT-1)"]},
+            {"u": "ETA N. S. Dores", "m": "Nossa Senhora das Dores", "inbox_id": 98, "team_id": 96, "time": "eta_n_s_dores", "macros": 1, "ids": ["CO-018 (Saída do REL-1)"]},
+            {"u": "ETA Neópolis", "m": "Neópolis", "inbox_id": 59, "team_id": 56, "time": "eta_neopolis", "macros": 2, "ids": ["N-026 (Saída do REL)", "N-027 (Saída do RAP)"]},
+            {"u": "ETA Niterói/Mucambo", "m": "Porto da Folha", "inbox_id": 39, "team_id": 36, "time": "eta_niteroi_mucambo", "macros": 2, "ids": ["N-096 (Saída da EEAT-2)", "N-097 (Saída REL)"]},
+            {"u": "ETA O. Teixeira/Siri", "m": "Nossa Senhora do Socorro", "inbox_id": 14, "team_id": 11, "time": "eta_o_teixeira_siri", "macros": 3, "ids": ["M-012 (Saída dos RAP's)", "M-013 (Saída do RAP - Taiçoca 1)", "M-014 (Saída da EEAT - Taiçoca 2)"]},
+            {"u": "ETA Pedrinhas", "m": "Pedrinhas", "inbox_id": 76, "team_id": 117, "time": "eta_pedrinhas", "macros": 1, "ids": ["CO-100 (Saída do REL)"]},
+            {"u": "ETA Piauit. I", "m": "Salgado", "inbox_id": 113, "team_id": 111, "time": "eta_piauit_1", "macros": 1, "ids": ["S-140 (Saída da EAT-01 junto à ETA-01)"]},
+            {"u": "ETA Piauit. II", "m": "Salgado", "inbox_id": 114, "team_id": 112, "time": "eta_piauit_2", "macros": 1, "ids": ["S-141 (Saída da EAT-15 junto à ETA-03)"]},
+            {"u": "ETA Pindoba", "m": "Neópolis", "inbox_id": 60, "team_id": 57, "time": "eta_pindoba", "macros": 1, "ids": ["N-059 (Saída do RAP)"]},
+            {"u": "ETA Pirambu", "m": "Pirambu", "inbox_id": 25, "team_id": 22, "time": "eta_pirambu", "macros": 1, "ids": ["M-019 (Saída do REL)"]},
+            {"u": "ETA Poxim", "m": "Aracaju", "inbox_id": 9, "team_id": 6, "time": "eta_poxim", "macros": 1, "ids": ["N-052 (Saída do Poço 1)"]},
+            {"u": "ETA Propriá", "m": "Propriá", "inbox_id": 56, "team_id": 53, "time": "eta_propria", "macros": 6, "ids": ["N-031 (Saída da EEAT - DIP)", "N-032 (Saída do REL - Cedro)", "N-033 (Saída do REL - Telha)", "N-034  (Saída do REL - Parte Alta)", "N-035  (Saída do REL - Povoado São Pedro)", "N-037 (Saída do RAP - Conjunto Viva)"]},
+            {"u": "ETA Riachuelo", "m": "Riachuelo", "inbox_id": 90, "team_id": 88, "time": "eta_riachuelo", "macros": 2, "ids": ["CO-124 (Saída do RAP-1)", "CO-126 (Saída do REL)"]},
+            {"u": "ETA Ribeira", "m": "Itabaiana", "inbox_id": 88, "team_id": 86, "time": "eta_ribeira", "macros": 1, "ids": ["CO-101 (Saída do RAP)"]},
+            {"u": "ETA Saco", "m": "Estância", "inbox_id": 24, "team_id": 21, "time": "eta_saco", "macros": 1, "ids": ["M-162 (Saída do REL)"]},
+            {"u": "ETA Santa Cruz", "m": "Propriá", "inbox_id": 55, "team_id": 52, "time": "eta_santa_cruz", "macros": 4, "ids": ["N-066 (Saída do RAP - Povoado Santa Cruz)", "N-067 (Saída REL - Povoados Boa Esperança, Pau da Marreca e Alemanha)", "N-069 (Saída EEA - Povoado São Miguel)", "N-070 (Saída EEAT - Povoados Mussuípe e Soldeiro)"]},
+            {"u": "ETA Sapé", "m": "Itaporanga D'Ajuda", "inbox_id": 17, "team_id": 14, "time": "eta_sape", "macros": 1, "ids": ["M-137 (Saída do REL)"]},
+            {"u": "ETA Saramem", "m": "Brejo Grande", "inbox_id": 74, "team_id": 72, "time": "eta_saramem", "macros": 1, "ids": ["N-038 (Saída do REL)"]},
+            {"u": "ETA Saúde", "m": "Santana do São Francisco", "inbox_id": 58, "team_id": 55, "time": "eta_saude", "macros": 1, "ids": ["N-071 (Saída do REL)"]},
+            {"u": "ETA Semiárido (EE1A)", "m": "Porto da Folha", "inbox_id": 43, "team_id": 40, "time": "eta_semiarido_ee1a", "macros": 1, "ids": ["N-080 (Saída da EEAT1-A)"]},
+            {"u": "ETA Serrão/Jenipapo", "m": "Ilha das Flores", "inbox_id": 72, "team_id": 70, "time": "eta_serrao_jenipapo", "macros": 1, "ids": ["N-041 (Saída do REL)"]},
+            {"u": "ETA Sertaneja (A200)", "m": "Amparo do São Francisco", "inbox_id": 49, "team_id": 46, "time": "eta_sertaneja_a200", "macros": 2, "ids": ["N-076 (Saída da EEAT)", "N-077 (Saída do RAP)"]},
+            {"u": "ETA Siriri", "m": "Siriri", "inbox_id": 99, "team_id": 97, "time": "eta_siriri", "macros": 1, "ids": ["CO-017 (Saída da EEAT-1)"]},
+            {"u": "ETA Sto Amaro Brotas", "m": "Santo Amaro das Brotas", "inbox_id": 34, "team_id": 31, "time": "eta_sto_amaro_brotas", "macros": 1, "ids": ["M-120 (Saída do REL-1)"]},
+            {"u": "ETA Tobias Barreto", "m": "Tobias Barreto", "inbox_id": 136, "team_id": 134, "time": "eta_tobias_barreto", "macros": 3, "ids": ["S-143 (Saída da RAP - Conj. Roma)", "S-144 (Saída da RAP  - Conj. Agripino)", "S-146 (Saída do REL-1 - Sede da Cidade)"]},
+            {"u": "ETA Umbaúba", "m": "Umbaúba", "inbox_id": 126, "team_id": 124, "time": "eta_umbauba", "macros": 2, "ids": ["S-147 (Saída do REL-1 - Umbaúba)", "S-148 (Saída da EEAT-1 - Itabaianinha e Tomar do Gerú)"]},
+            {"u": "Iguá Saneamento", "m": "", "inbox_id": 6, "team_id": 153, "time": "igua_saneamento", "macros": null, "ids": ["-"]},
+            {"u": "UD Adique", "m": "Malhador", "inbox_id": 86, "team_id": 84, "time": "ud_adique", "macros": 1, "ids": ["NOVO (Saída do poço 1+2)"]},
+            {"u": "UD Água Vermelha", "m": "Neópolis", "inbox_id": 62, "team_id": 59, "time": "ud_agua_vermelha", "macros": 1, "ids": ["NOVO (Saída do poço 1)"]},
+            {"u": "UD Aguilhadas", "m": "Pirambu", "inbox_id": 27, "team_id": 24, "time": "ud_aguilhadas", "macros": 1, "ids": ["NOVO (Saída do REL)"]},
+            {"u": "UD Alagamar", "m": "Pirambu", "inbox_id": 28, "team_id": 25, "time": "ud_alagamar", "macros": 1, "ids": ["M-063 (Saída do Poço)"]},
+            {"u": "UD Alecrim", "m": "Malhador", "inbox_id": 85, "team_id": 83, "time": "ud_alecrim", "macros": 1, "ids": ["NOVO (Saída do poço 1A)"]},
+            {"u": "UD Amargosa", "m": "Poço Verde", "inbox_id": 138, "team_id": 136, "time": "ud_amargosa", "macros": 1, "ids": ["S-177 (Saída do REL-1)"]},
+            {"u": "UD Badajós", "m": "Japaratuba", "inbox_id": 30, "team_id": 27, "time": "ud_badajos", "macros": 1, "ids": ["M-042 (Saída do Poço 1)"]},
+            {"u": "UD Balneário - Rosário", "m": "Rosário do Catete", "inbox_id": 96, "team_id": 94, "time": "ud_balneario_rosario", "macros": 1, "ids": ["CO-191 (Saída do Poço 1)"]},
+            {"u": "UD Borda Mata - Dores", "m": "Nossa Senhora das Dores", "inbox_id": 105, "team_id": 103, "time": "ud_borda_mata_dores", "macros": 1, "ids": ["NOVO (Saída do Poço 3)"]},
+            {"u": "UD Brasília - P1", "m": "Lagarto", "inbox_id": 107, "team_id": 105, "time": "ud_brasilia", "macros": 1, "ids": ["S-170 (Saída do Poço 1)"]},
+            {"u": "UD Brasília - P2A", "m": "Lagarto", "inbox_id": 168, "team_id": null, "time": "", "macros": 1, "ids": ["S-189 (Saída do Poço 2A"]},
+            {"u": "UD Brasília - P3", "m": "Lagarto", "inbox_id": 169, "team_id": null, "time": "", "macros": 1, "ids": ["S-190 (Saída do Poço 3)"]},
+            {"u": "UD C. Grande P1", "m": "Nossa Senhora das Dores", "inbox_id": 103, "team_id": 101, "time": "ud_c_grande_p1", "macros": 1, "ids": ["CO-060 (Saída do Poço 1)"]},
+            {"u": "UD C. Grande P2", "m": "Nossa Senhora das Dores", "inbox_id": 104, "team_id": 102, "time": "ud_c_grande_p2", "macros": 1, "ids": ["N-186 (Saída do Poço 2)"]},
+            {"u": "UD Cágados", "m": "Aquidabã", "inbox_id": 142, "team_id": 140, "time": "ud_cagados", "macros": 1, "ids": ["NOVO (Saída da Caixa de Passagem)"]},
+            {"u": "UD Camará", "m": "Japaratuba", "inbox_id": 52, "team_id": 49, "time": "ud_camara", "macros": 1, "ids": ["N-043 (Saída do poço 1)"]},
+            {"u": "UD Candeias", "m": "Moita Bonita", "inbox_id": 83, "team_id": 81, "time": "ud_candeias", "macros": 1, "ids": ["CO-130 (Saída do REL)"]},
+            {"u": "UD Casa Caiada", "m": "Arauá", "inbox_id": 122, "team_id": 120, "time": "ud_casa_caiada", "macros": 1, "ids": ["S-157 (Saída do REL)"]},
+            {"u": "UD Cipó", "m": "Rosário do Catete", "inbox_id": 149, "team_id": 147, "time": "ud_cipo", "macros": 1, "ids": ["NOVO (Saída do Poço 1)"]},
+            {"u": "UD Convento", "m": "Indiaroba", "inbox_id": 132, "team_id": 130, "time": "ud_convento", "macros": 1, "ids": ["S-163 (Saída do Poço 1)"]},
+            {"u": "UD Curralinho", "m": "Aquidabã", "inbox_id": 38, "team_id": 35, "time": "ud_curralinho", "macros": 1, "ids": ["NOVO (Saída do Poço 1+1A)"]},
+            {"u": "UD Divina Pastora", "m": "Divina Pastora", "inbox_id": 94, "team_id": 92, "time": "ud_divina_pastora", "macros": 2, "ids": ["CO-128 (Saída da EEAT da Caixa de Reunião)"]},
+            {"u": "UD Dom Helder", "m": "Itaporanga D'Ajuda", "inbox_id": 21, "team_id": 18, "time": "ud_dom_helder", "macros": 1, "ids": ["M-168 (Saída do Poço 1)"]},
+            {"u": "UD Espinheiro", "m": "Japoatã", "inbox_id": 63, "team_id": 60, "time": "ud_espinheiro", "macros": 1, "ids": ["N-050 (Saída do Poço 1)"]},
+            {"u": "UD Est. do Rapouso", "m": "Pacatuba", "inbox_id": 70, "team_id": 67, "time": "ud_est_do_rapouso", "macros": 1, "ids": ["N-061 M-168 (Saída do Poço 1)"]},
+            {"u": "UD Estancinha", "m": "Lagarto", "inbox_id": 108, "team_id": 106, "time": "ud_estancinha", "macros": 1, "ids": ["S-169 (Saída do REL)"]},
+            {"u": "UD Fonte Padres", "m": "Divina Pastora", "inbox_id": 147, "team_id": 145, "time": "ud_fonte_padres", "macros": 1, "ids": ["CO-127 (Saída da EEAT)"]},
+            {"u": "UD Forges", "m": "Japaratuba", "inbox_id": 31, "team_id": 28, "time": "ud_forges", "macros": 1, "ids": ["M-044 (Saída do Poço)"]},
+            {"u": "UD General Maynard", "m": "General Maynard", "inbox_id": 97, "team_id": 95, "time": "ud_general_maynard", "macros": 1, "ids": ["M-045 (Saída do Poço)"]},
+            {"u": "UD Ginásio/Lagoa Carão", "m": "Santa Rosa de Lima", "inbox_id": 101, "team_id": 154, "time": "ud_ginasio_lagoa_carao", "macros": 1, "ids": ["NOVO (Saída da Caixa de Reunião)"]},
+            {"u": "UD Indiaroba", "m": "Indiaroba", "inbox_id": 130, "team_id": 128, "time": "ud_indiaroba", "macros": 1, "ids": ["S-155 (Saída da Caixa de Reunião)"]},
+            {"u": "UD Japaratuba (Prata)", "m": "Japaratuba", "inbox_id": 29, "team_id": 26, "time": "ud_japaratuba_prata", "macros": 2, "ids": ["M-047 (Saída para Povoados)", "M-049  (Saída para Sede da Cidade)"]},
+            {"u": "UD Jenipapo", "m": "Lagarto", "inbox_id": 109, "team_id": 107, "time": "ud_jenipapo", "macros": 1, "ids": ["S-173 (Saída do REL)"]},
+            {"u": "UD Ladeirinhas - P1", "m": "Japoatã", "inbox_id": 64, "team_id": 61, "time": "ud_ladeirinhas_p1", "macros": 1, "ids": ["N-051 (Saída do Poço 1)"]},
+            {"u": "UD Ladeirinhas - P2", "m": "Japoatã", "inbox_id": 65, "team_id": 62, "time": "ud_ladeirinhas_p2", "macros": 1, "ids": ["N-185 (Saída do Poço 2)"]},
+            {"u": "UD Lagoa Tamborins", "m": "São Miguel do Aleixo", "inbox_id": 145, "team_id": 143, "time": "ud_lagoa_tamborins", "macros": 1, "ids": ["NOVO (Saída do Poço)"]},
+            {"u": "UD Laranjeiras", "m": "Laranjeiras", "inbox_id": 91, "team_id": 89, "time": "ud_laranjeiras", "macros": 1, "ids": ["CO-114 (Saída do RAP-1)"]},
+            {"u": "UD Luiza Mahin", "m": "Itaporanga D'Ajuda", "inbox_id": 18, "team_id": 15, "time": "ud_luiza_mahin", "macros": 1, "ids": ["M-166 (Saída do Poço 1)"]},
+            {"u": "UD Mariquita- P1", "m": "Lagarto", "inbox_id": 111, "team_id": 109, "time": "ud_mariquita_p1", "macros": 1, "ids": ["S-172 (Saída do Poço 1)"]},
+            {"u": "UD Mariquita- P2", "m": "Lagarto", "inbox_id": 112, "team_id": 110, "time": "ud_mariquita_p2", "macros": 1, "ids": ["S-188 (Saída do Poço 2)"]},
+            {"u": "UD Maruim", "m": "Maruim", "inbox_id": 92, "team_id": 90, "time": "ud_maruim", "macros": 3, "ids": ["CO-121 (Saída da EEAT - João XXIII)", "CO-122 (Saída da EEAT - Lachez)", "CO-123 (Saída da EEAT - Maísa)"]},
+            {"u": "UD Mata do Cipó", "m": "Siriri", "inbox_id": 102, "team_id": 100, "time": "ud_mata_do_cipo", "macros": 1, "ids": ["NOVO (Saída do Poço 1)"]},
+            {"u": "UD Moita Bonita", "m": "Moita Bonita", "inbox_id": 84, "team_id": 82, "time": "ud_moita_bonita", "macros": 1, "ids": ["CO-113 (Saída da EEAT)"]},
+            {"u": "UD Mulungu", "m": "São Domingos", "inbox_id": 148, "team_id": 146, "time": "ud_mulungu", "macros": 1, "ids": ["NOVO (Saída do Poço 1)"]},
+            {"u": "UD Mundo Novo", "m": "Japaratuba", "inbox_id": 33, "team_id": 30, "time": "ud_mundo_novo", "macros": 1, "ids": ["M-045 (Saída do Poço)"]},
+            {"u": "UD Muribeca", "m": "Muribeca", "inbox_id": 50, "team_id": 47, "time": "ud_muribeca", "macros": 2, "ids": ["N-055 (Saída EEAT - Parte Alta)", "N-056 (Saída do REL-1)"]},
+            {"u": "UD Oiteiros", "m": "Nossa Senhora do Socorro", "inbox_id": 11, "team_id": 8, "time": "ud_oiteiros", "macros": 1, "ids": ["M-015 (Saída do REL)"]},
+            {"u": "UD P. Mangues", "m": "Pacatuba", "inbox_id": 141, "team_id": 68, "time": "ud_p_mangues", "macros": 1, "ids": ["N-062 (Saída do Poço 3)"]},
+            {"u": "UD Pacatuba", "m": "Pacatuba", "inbox_id": 69, "team_id": 66, "time": "ud_pacatuba", "macros": 2, "ids": ["N-020 (Saída do RAP-1)", "N-021 (Saída EEAT)"]},
+            {"u": "UD Pastor", "m": "Boquim", "inbox_id": 118, "team_id": 116, "time": "ud_pastor", "macros": 1, "ids": ["S-159 (Saída da REL)"]},
+            {"u": "UD Pastora", "m": "Laranjeiras", "inbox_id": 93, "team_id": 91, "time": "ud_pastora", "macros": 1, "ids": ["CO-116 (Saída do REL)"]},
+            {"u": "UD Pe Josimo/Darcy Ribeiro", "m": "Itaporanga D'Ajuda", "inbox_id": 19, "team_id": 16, "time": "ud_pe_josimo_darcy_ribeiro", "macros": 1, "ids": ["M-167 (Saída do Poço 1)"]},
+            {"u": "UD Pedrinhas - A. Branca", "m": "Areia Branca", "inbox_id": 119, "team_id": 74, "time": "ud_pedrinhas_a_branca", "macros": 1, "ids": ["CO-100 (Saída do REL)"]},
+            {"u": "UD Poço dos Bois", "m": "Cedro de São João", "inbox_id": 53, "team_id": 50, "time": "ud_poco_dos_bois", "macros": 1, "ids": ["N-040 (Saída dos Poços 1 e 2)"]},
+            {"u": "UD Poço Verde", "m": "Poço Verde", "inbox_id": 137, "team_id": 135, "time": "ud_poco_verde", "macros": 1, "ids": ["S-174 (Saída do REL)"]},
+            {"u": "UD Poços", "m": "Arauá", "inbox_id": 123, "team_id": 121, "time": "ud_pocos", "macros": 1, "ids": ["S-156 (Saída do REL)"]},
+            {"u": "UD Pontal", "m": "Indiaroba", "inbox_id": 131, "team_id": 129, "time": "ud_pontal", "macros": 1, "ids": ["S-187 (Saída RAP)"]},
+            {"u": "UD Poxim", "m": "Japoatã", "inbox_id": 66, "team_id": 63, "time": "ud_poxim", "macros": 1, "ids": ["N-052 (Saída do Poço 2)"]},
+            {"u": "UD Quirino", "m": "Lagarto", "inbox_id": 150, "team_id": 148, "time": "ud_quirino", "macros": 1, "ids": ["NOVO (A DEFINIR)"]},
+            {"u": "UD Rainha Anjos", "m": "Poço Verde", "inbox_id": 134, "team_id": 132, "time": "ud_rainha_anjos", "macros": 1, "ids": ["S-182 (Saída do Poço 1)"]},
+            {"u": "UD Ribeirópolis", "m": "Ribeirópolis", "inbox_id": 79, "team_id": 77, "time": "ud_ribeiropolis", "macros": 1, "ids": ["NOVO (Saída do Poço 18)"]},
+            {"u": "UD Ribeirópolis P12", "m": "Ribeirópolis", "inbox_id": 78, "team_id": 75, "time": "ud_ribeiropolis_p14", "macros": 1, "ids": ["CO-107 (Saída do Poço 12)"]},
+            {"u": "UD Ribeirópolis P14", "m": "Ribeirópolis", "inbox_id": 77, "team_id": 76, "time": "ud_ribeiropolis_p12", "macros": 1, "ids": ["CO-108 (Saída do Poço 14 - Escola)"]},
+            {"u": "UD Rio Real", "m": "Poço Verde", "inbox_id": 139, "team_id": 137, "time": "ud_rio_real", "macros": 1, "ids": ["S-176 (Saída do Poço)"]},
+            {"u": "UD Rosário", "m": "Rosário do Catete", "inbox_id": 95, "team_id": 93, "time": "ud_rosario", "macros": 1, "ids": ["CO-118 (Saída do RAP-1)", "CO-118 (Saída do REL-1)"]},
+            {"u": "UD S. Machado - P18", "m": "Ribeirópolis", "inbox_id": 81, "team_id": 79, "time": "ud_s_machado_p18", "macros": 1, "ids": ["CO-110 (Saída do Poço 18)"]},
+            {"u": "UD MB4", "m": "Moita Bonita", "inbox_id": 157, "team_id": 156, "time": "ud_mb4", "macros": 1, "ids": ["CO-112 (Saída do Poço 4)"]},
+            {"u": "UD S. Machado - P9", "m": "Ribeirópolis", "inbox_id": 82, "team_id": 80, "time": "ud_s_machado_p9", "macros": 1, "ids": ["CO-109 (Saída do Poço 9)"]},
+            {"u": "UD Salgado", "m": "Salgado", "inbox_id": 115, "team_id": 113, "time": "ud_salgado", "macros": 1, "ids": ["S-138 (Saída da EEAT-1)"]},
+            {"u": "UD Santa Luzia", "m": "Santa Luzia do Intanhy", "inbox_id": 125, "team_id": 123, "time": "ud_santa_luzia", "macros": 1, "ids": ["S-179 (Saída do REL-1)"]},
+            {"u": "UD Santana SF", "m": "Santana do São Francisco", "inbox_id": 57, "team_id": 54, "time": "ud_santana_sf", "macros": 2, "ids": ["N-072 (Saída do Poço 1)", "N-073 (Saída dos Poços 4+5+6)"]},
+            {"u": "UD São Francisco", "m": "São Francisco", "inbox_id": 51, "team_id": 48, "time": "ud_sao_francisco", "macros": 1, "ids": ["N-075 (Saída do REL-1)"]},
+            {"u": "UD Sibaldi", "m": "Japaratuba", "inbox_id": 32, "team_id": 29, "time": "ud_sibaldi", "macros": 1, "ids": ["M-046 (Saída do Poço)"]},
+            {"u": "UD Sta Rosa Lima", "m": "Santa Rosa de Lima", "inbox_id": 100, "team_id": 98, "time": "ud_sta_rosa_lima", "macros": 1, "ids": ["CO-131 (Saída da EEAT ou da Caixa de Reunião)"]},
+            {"u": "UD Tabuleiro", "m": "Arauá", "inbox_id": 121, "team_id": 119, "time": "ud_tabuleiro", "macros": 1, "ids": ["S-158 (Saída do Poço 1)"]},
+            {"u": "UD Tatu", "m": "Japoatã", "inbox_id": 67, "team_id": 64, "time": "ud_tatu", "macros": 1, "ids": ["N-053 (Saída do Poço 1)"]},
+            {"u": "UD Terra Caída", "m": "Indiaroba", "inbox_id": 133, "team_id": 131, "time": "ud_terra_caida", "macros": 1, "ids": ["S-164 (Saída do RAP)"]},
+            {"u": "UD Tubarão", "m": "Santo Amaro das Brotas", "inbox_id": 140, "team_id": 139, "time": "ud_tubarao", "macros": 1, "ids": ["NOVO (Saída do Poço 4)"]},
+            {"u": "UD Urubu Grande", "m": "Lagarto", "inbox_id": 110, "team_id": 108, "time": "ud_urubu_grande", "macros": 1, "ids": ["S-171 (Saída do REL)"]},
+            {"u": "UD Zumbi/Jureminha", "m": "Ribeira do Amparo / BA", "inbox_id": 153, "team_id": 152, "time": "ud_zumbi/jureminha", "macros": 1, "ids": ["NOVO (Saída do REL)"]},
+            {"u": "UD Mangue Grande", "m": "Lagarto", "inbox_id": 155, "team_id": 149, "time": "ud_mangue_grande", "macros": 1, "ids": ["NOVO (Saída do Poço 1)"]},
+            {"u": "ETA Curralinho 1 (Velha)", "m": "Poço Redondo", "inbox_id": 162, "team_id": 160, "time": "eta_curralinho_1_(velha)", "macros": 1, "ids": ["????????????"]},
+            {"u": "ETA Curralinho 2 (Nova)", "m": "Poço Redondo", "inbox_id": 163, "team_id": 161, "time": "eta_curralinho_2_(nova)", "macros": 1, "ids": ["????????????"]},
+            {"u": "UD Poço 02- 17de Março", "m": "Aracaju", "inbox_id": 165, "team_id": 163, "time": "ud_poço02_17_março", "macros": 1, "ids": ["NOVO (Saída do Poço 2)"]},
+            {"u": "UD Poço 05- 17de Março", "m": "Aracaju", "inbox_id": 166, "team_id": 164, "time": "ud_poço05_17_março", "macros": 1, "ids": ["NOVO (Saída do Poço 5)"]},
+            {"u": "UD LAR10", "m": "Laranjeiras", "inbox_id": 156, "team_id": 155, "time": "ud_lar10", "macros": 1, "ids": ["NOVO (Saída do Poço 10)"]},
+            {"u": "UD RIB18", "m": "Ribeirópolis", "inbox_id": 158, "team_id": 157, "time": "ud_rib18", "macros": 1, "ids": ["NOVO (Saída do Poço 18)"]},
+            {"u": "UD RIB19", "m": "Ribeirópolis", "inbox_id": 159, "team_id": 159, "time": "ud_rib19", "macros": 1, "ids": ["NOVO (Saída do Poço 19)"]},
+            {"u": "UD Aningas - P1", "m": "Pirambu", "inbox_id": 167, "team_id": 165, "time": "ud_aningas_p1", "macros": 1, "ids": ["NOVO (A DEFINIR)"]}
         ];
+        let PONTOS_ENTREGA_BASE = CADASTRO_CHATWOOT;
+        let locaisPlanilha = [];
 
         // ==========================================================
         // UNIDADES DE TRATAMENTO x MUNICÍPIO (fonte: "Unidades de
@@ -3075,7 +3067,7 @@
 
         function pontoIndefinido(texto) {
             const n = normalizarTextoBusca(texto);
-            return n === '-' || /^\?+$/.test(n) || /A DEFINIR/.test(n);
+            return !n || /A DEFINIR/.test(n);
         }
 
         function codigoPontoEntrega(texto) {
@@ -3233,23 +3225,7 @@
                 : '';
         }
 
-        // Tenta atualizar a lista de pontos a partir da planilha central (opcional).
-        // Apps Script: implementar em doGet a ação abaixo; tabela 'PontosEntrega':
-        //   coluna A = Unidade | coluna B = Município/Localidade | colunas C em diante = Id's
-        //   if (e.parameter.acao == 'pontos_entrega') {
-        //     const ws = SpreadsheetApp.getActive().getSheetByName('PontosEntrega');
-        //     const valores = ws.getDataRange().getValues();
-        //     const unidades = [];
-        //     for (let i = 1; i < valores.length; i++) {
-        //       const nome = String(valores[i][0] || '').trim(); if (!nome) continue;
-        //       const m = String(valores[i][1] || '').trim();
-        //       const ids = valores[i].slice(2).map(String).map(s => s.trim()).filter(Boolean);
-        //       unidades.push({ u: nome, m: m, ids: ids });
-        //     }
-        //     return ContentService.createTextOutput(JSON.stringify({ encontrado: unidades.length > 0, unidades: unidades }))
-        //       .setMimeType(ContentService.MimeType.JSON);
-        //   }
-        // Enquanto a ação não existir na implantação, a lista embutida (PONTOS_ENTREGA_BASE) é usada.
+        // A planilha complementa as localidades e os canais ausentes do CSV.
         async function carregarPontosEntregaDaPlanilha() {
             try {
                 const raw = document.getElementById('appscript_url').value.trim();
@@ -3259,7 +3235,14 @@
                 if (!response.ok) return;
                 const result = await response.json();
                 if (result && result.encontrado && Array.isArray(result.unidades) && result.unidades.length) {
-                    PONTOS_ENTREGA_BASE = result.unidades.map(u => ({ u: String(u.u || ''), m: String(u.m || ''), ids: Array.isArray(u.ids) ? u.ids.map(String) : [] }));
+                    locaisPlanilha = result.unidades.map(linha => ({
+                        u: String(linha.u || '').trim(), m: String(linha.m || '').trim(),
+                        ids: Array.isArray(linha.ids) ? linha.ids.map(String) : []
+                    })).filter(linha => linha.u);
+                    const principais = new Set(CADASTRO_CHATWOOT.map(linha => normalizarTextoBusca(linha.u)));
+                    PONTOS_ENTREGA_BASE = CADASTRO_CHATWOOT.concat(
+                        locaisPlanilha.filter(linha => !principais.has(normalizarTextoBusca(linha.u)))
+                    );
                     montarBlocoPontosFormulario({ resetar: false });
                     if (typeof guiaRenderLocalidade === 'function') guiaRenderLocalidade();
                     guiaRenderUnidades();
@@ -5926,11 +5909,7 @@
         function guiaRenderUnidades() {
             const wrap = document.getElementById('guiaQuickUnidadeLista');
             if (!wrap) return;
-            const unidades = (REP_STATE.catalogo && REP_STATE.catalogo.unidades) || [];
-            if (!unidades.length) {
-                wrap.innerHTML = '<p class="text-xs text-amber-700">A lista de unidades não veio do catálogo. Atualize o Apps Script para a versão 1.3.2.</p>';
-                return;
-            }
+            const unidades = guiaCatalogoUnidades();
             const selecionadas = guiaUnidadesSelecionadas();
             const cidade = document.getElementById('guiaQuickLocalidade').value;
             const nomesDaCidade = cidade ? new Set((guiaMapaLocalidades()[cidade] || []).map(normalizarTextoBusca)) : null;
@@ -5938,7 +5917,7 @@
             wrap.innerHTML = visiveis.map(function (unidade) {
                 const nome = String(unidade.nome || '').trim();
                 const tipo = String(unidade.tipo || '').trim().toUpperCase();
-                const valorNormalizado = normalizarTextoBusca(tipo + ' ' + nome);
+                const valorNormalizado = normalizarTextoBusca([tipo, nome, unidade.time, unidade.inboxId, unidade.teamId].join(' '));
                 const marcada = selecionadas.indexOf(nome) >= 0 ? ' checked' : '';
                 const cor = tipo === 'ETA' ? 'bg-blue-100 text-blue-800' : 'bg-violet-100 text-violet-800';
                 return '<label class="guia-unidade-item flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-slate-50 cursor-pointer" data-busca="' + repEsc(valorNormalizado) + '">' +
@@ -5947,7 +5926,7 @@
                     '<span class="text-xs text-slate-700">' + repEsc(nome) + '</span>' +
                     '</label>';
             }).join('');
-            if (!visiveis.length) wrap.textContent = 'Nenhuma unidade ativa vinculada a esta localidade.';
+            if (!visiveis.length) wrap.textContent = 'Nenhuma ETA ou UD vinculada a esta localidade.';
             guiaFiltrarUnidades();
             guiaAtualizarContagemUnidades();
         }
@@ -6025,83 +6004,39 @@
             repStatus('guiaStatus', 'Filtros removidos (inclusive os campos rápidos). O período, as colunas e o nome foram mantidos.', 'info');
         }
 
-        function guiaMunicipiosCsv() {
-            const base = (typeof UNIDADES_TRATAMENTO_BASE !== 'undefined' && UNIDADES_TRATAMENTO_BASE) || [];
-            const vistos = {};
-            const lista = [];
-            base.forEach(function (par) {
-                const cidade = String((par && par[1]) || '').trim();
-                if (!cidade) return;
-                const chave = normalizarTextoBusca(cidade);
-                if (!chave || vistos[chave]) return;
-                vistos[chave] = true;
-                lista.push(cidade);
-            });
-            lista.sort(function (a, b) { return a.localeCompare(b, 'pt-BR'); });
-            return lista;
-        }
-
-        function guiaLevenshtein(a, b) {
-            a = String(a || '');
-            b = String(b || '');
-            if (a === b) return 0;
-            if (!a.length) return b.length;
-            if (!b.length) return a.length;
-            let anterior = [];
-            for (let j = 0; j <= b.length; j++) anterior[j] = j;
-            for (let i = 1; i <= a.length; i++) {
-                let atual = [i];
-                for (let j = 1; j <= b.length; j++) {
-                    const custo = a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1;
-                    atual[j] = Math.min(anterior[j] + 1, atual[j - 1] + 1, anterior[j - 1] + custo);
-                }
-                anterior = atual;
+        function guiaCatalogoUnidades() {
+            const unidades = new Map();
+            function incluir(nome, tipo, time = '', inboxId = '', teamId = '') {
+                if (!tipo || !nome) return;
+                // A consulta no servidor distingue pontuação em nomes históricos.
+                const chave = nome.toLocaleLowerCase('pt-BR');
+                if (!unidades.has(chave)) unidades.set(chave, { nome, tipo, time, inboxId, teamId });
             }
-            return anterior[b.length];
-        }
-
-        function guiaMunicipioOficial(valor) {
-            const texto = String(valor == null ? '' : valor).trim();
-            if (!texto) return '';
-            const alvo = normalizarTextoBusca(texto);
-            if (!alvo) return texto;
-            const cidades = guiaMunicipiosCsv();
-            for (let i = 0; i < cidades.length; i++) {
-                if (normalizarTextoBusca(cidades[i]) === alvo) return cidades[i];
-            }
-            let melhor = '';
-            let melhorDif = Infinity;
-            for (let i = 0; i < cidades.length; i++) {
-                const chave = normalizarTextoBusca(cidades[i]);
-                if (chave.length < 6 || alvo.length < 6) continue;
-                if (chave.indexOf(alvo) >= 0 || alvo.indexOf(chave) >= 0) {
-                    const dif = Math.abs(chave.length - alvo.length);
-                    if (dif < melhorDif) { melhorDif = dif; melhor = cidades[i]; }
-                }
-            }
-            if (melhor) return melhor;
-            let menor = Infinity;
-            for (let i = 0; i < cidades.length; i++) {
-                const d = guiaLevenshtein(alvo, normalizarTextoBusca(cidades[i]));
-                if (d < menor) { menor = d; melhor = cidades[i]; }
-            }
-            if (menor <= 2) return melhor;
-            return texto;
+            PONTOS_ENTREGA_BASE.forEach(u => incluir(u.u, tipoUnidade(u.u), u.time, u.inbox_id, u.team_id));
+            (REP_STATE.catalogo?.unidades || []).forEach(u => incluir(u.nome, u.tipo));
+            return Array.from(unidades.values());
         }
 
         function guiaMapaLocalidades() {
-            const mapa = {};
-            const adicionar = function (cidade, unidade) {
-                const c = String(cidade || '').trim();
-                const u = String(unidade || '').trim();
-                if (!c || !u) return;
-                if (!mapa[c]) mapa[c] = [];
-                if (mapa[c].indexOf(u) < 0) mapa[c].push(u);
-            };
-            const unidades = (typeof UNIDADES_TRATAMENTO_BASE !== 'undefined' && UNIDADES_TRATAMENTO_BASE) || [];
-            unidades.forEach(function (par) { adicionar(par && par[1], par && par[0]); });
-            const pontos = (typeof PONTOS_ENTREGA_BASE !== 'undefined' && PONTOS_ENTREGA_BASE) || [];
-            pontos.forEach(function (p) { adicionar(guiaMunicipioOficial(p.m), p.u); });
+            const porUnidade = new Map();
+            function vincular(nome, cidade) {
+                const chave = normalizarTextoBusca(nome);
+                if (!chave) return;
+                if (!porUnidade.has(chave)) porUnidade.set(chave, { nomes: new Set(), cidades: new Set() });
+                const unidade = porUnidade.get(chave);
+                unidade.nomes.add(nome);
+                if (cidade && !pontoIndefinido(cidade)) unidade.cidades.add(cidade);
+            }
+            CADASTRO_CHATWOOT.forEach(u => vincular(u.u, u.m));
+            UNIDADES_TRATAMENTO_BASE.forEach(([nome, cidade]) => vincular(nome, cidade));
+            locaisPlanilha.forEach(u => vincular(u.u, u.m));
+            const mapa = Object.create(null);
+            for (const unidade of porUnidade.values()) {
+                for (const cidade of unidade.cidades) {
+                    if (!mapa[cidade]) mapa[cidade] = [];
+                    mapa[cidade].push(...unidade.nomes);
+                }
+            }
             return mapa;
         }
 
@@ -6197,9 +6132,10 @@
             const cidade = document.getElementById('guiaQuickLocalidade').value;
             const anterior = seletor.value;
             const pontos = new Map();
+            const vinculadas = cidade ? new Set((guiaMapaLocalidades()[cidade] || []).map(normalizarTextoBusca)) : null;
             PONTOS_ENTREGA_BASE.forEach(function (unidade) {
-                const local = guiaMunicipioOficial(unidade.m);
-                if (cidade && cidade !== local) return;
+                if (vinculadas && !vinculadas.has(normalizarTextoBusca(unidade.u))) return;
+                const local = cidade || unidade.m;
                 unidade.ids.forEach(function (valor) {
                     const ponto = String(valor).trim();
                     if (!/^(?:[a-z]+\s*-\s*)?\d+$/i.test(guiaCodigoPonto(ponto))) return;
