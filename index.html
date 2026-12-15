@@ -3789,6 +3789,23 @@
             return s;
         }
 
+        // Campos que guardam só a data. A hora real, quando existe, vem em outro
+        // campo (hora_conclusao, hora_ocorrencia etc.). O Chatwoot às vezes devolve
+        // esses campos com um horário técnico embutido (12:00:00, 00:00:00, 21:00
+        // por causa de fuso) que não foi digitado por ninguém — por isso aqui
+        // mostramos sempre só a data, sem depender de qual hora veio junto.
+        const REL_CAMPOS_SO_DATA_MENSAL = ['data_conclusao', 'data_ocorrencia', 'cisu_abertura', 'cisu_fechamento'];
+        function dataSomenteRelatorioMensal(valor) {
+            if (valor == null) return '';
+            const s = String(valor).trim();
+            if (!s) return '';
+            let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+            if (m) return m[3] + '/' + m[2] + '/' + m[1];
+            m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+            if (m) return m[1] + '/' + m[2] + '/' + m[3];
+            return limparValorRelatorioMensal(s);
+        }
+
 
         // Monta uma data/hora local a partir dos campos de ocorrência do Chatwoot.
         // Aceita datas yyyy-MM-dd ou dd/MM/yyyy e horário HH:mm ou HH:mm:ss.
@@ -3890,7 +3907,9 @@
                         } else {
                             row[k] = (k === 'chatwoot_id' || k === 'nome_emissor')
                                 ? (item[k] ?? '')
-                                : limparValorRelatorioMensal(atributos[k] ?? '');
+                                : (REL_CAMPOS_SO_DATA_MENSAL.indexOf(k) >= 0
+                                    ? dataSomenteRelatorioMensal(atributos[k] ?? '')
+                                    : limparValorRelatorioMensal(atributos[k] ?? ''));
                         }
                     });
                     return row;
