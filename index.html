@@ -966,6 +966,7 @@
                         <button type="button" id="rep-sub-btn-prontos" onclick="switchReportSub('prontos')" class="rep-sub-btn px-4 py-2 rounded-lg text-sm font-bold border border-blue-700 bg-blue-700 text-white hover:bg-blue-800">📄 Relatórios prontos</button>
                         <button type="button" id="rep-sub-btn-banco" onclick="switchReportSub('banco')" class="rep-sub-btn px-4 py-2 rounded-lg text-sm font-bold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">🗄️ Consultas do banco</button>
                         <button type="button" id="rep-sub-btn-builder" onclick="switchReportSub('builder')" class="rep-sub-btn px-4 py-2 rounded-lg text-sm font-bold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">🛠️ Consulta avançada</button>
+                        <button type="button" id="rep-sub-btn-dmp" onclick="switchReportSub('dmp')" class="rep-sub-btn px-4 py-2 rounded-lg text-sm font-bold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">DMP Evolução</button>
                     </div>
                     <div id="repAvisoPermissao" class="hidden mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
                         <p>🔒 As consultas do banco e a criação de consultas estão liberadas apenas para usuários autorizados. Fale com o administrador se precisar de acesso.</p>
@@ -1533,6 +1534,44 @@
                         </div>
                         <p class="text-xs text-slate-500 mb-3">As consultas salvas ficam na aba <strong>Consultas</strong> da planilha e podem ser reutilizadas por qualquer pessoa autorizada a acessar as consultas do banco.</p>
                         <div id="savedQueriesList" class="space-y-2"></div>
+                    </div>
+                </div>
+
+                <div id="rep-sub-dmp" class="hidden space-y-6">
+                    <div class="bg-white rounded-xl shadow-md p-6 border border-slate-200">
+                        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-2">
+                            <div>
+                                <h2 class="text-xl font-bold text-slate-900">DMP Evolução</h2>
+                                <p class="text-sm text-slate-500 mt-1">Evolução mensal do DMP por regional, a partir da última carga publicada.</p>
+                            </div>
+                            <span class="inline-flex w-fit items-center rounded-full bg-blue-100 text-blue-800 px-3 py-1 text-xs font-bold">INDICADORES</span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+                            <div>
+                                <label for="dmpDateStart" class="block text-xs font-bold text-slate-700 mb-1">Data inicial</label>
+                                <input id="dmpDateStart" type="date" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                            </div>
+                            <div>
+                                <label for="dmpDateEnd" class="block text-xs font-bold text-slate-700 mb-1">Data final</label>
+                                <input id="dmpDateEnd" type="date" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap gap-2 mt-3">
+                            <button type="button" onclick="repExecutarDmpEvolucao()" class="bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white font-bold px-5 py-2.5 rounded-lg text-sm">Executar</button>
+                            <button type="button" onclick="baixarResultadoRelatorioCSV('dmp')" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-4 py-2.5 rounded-lg text-sm">CSV</button>
+                            <button type="button" onclick="baixarResultadoRelatorioPDF('dmp')" class="rep-pdf-btn bg-[#0f4761] hover:bg-[#0b364a] text-white font-bold px-4 py-2.5 rounded-lg text-sm">PDF</button>
+                        </div>
+                        <p id="dmpReportStatus" class="text-xs text-slate-500"></p>
+                    </div>
+
+                    <div id="dmpReportResult" class="hidden bg-white rounded-xl shadow-md p-6 border border-slate-200">
+                        <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-4">
+                            <div>
+                                <h3 id="dmpReportTitle" class="font-bold text-lg text-slate-900">DMP Evolução</h3>
+                                <p id="dmpReportMeta" class="text-xs text-slate-500 mt-1"></p>
+                            </div>
+                        </div>
+                        <div id="dmpReportBlocks" class="space-y-6"></div>
                     </div>
                 </div>
             </div>
@@ -4118,11 +4157,11 @@
         }
 
         function switchReportSub(nome) {
-            if ((nome === 'banco' || nome === 'builder') && permissoesUsuario.carregado && !permissoesUsuario.consultasBanco) {
+            if ((nome === 'banco' || nome === 'builder' || nome === 'dmp') && permissoesUsuario.carregado && !permissoesUsuario.consultasBanco) {
                 alert('Seu usuário não tem acesso às consultas do banco. Solicite liberação ao administrador.');
                 nome = 'prontos';
             }
-            const mapa = { prontos: 'rep-sub-prontos', banco: 'rep-sub-banco', builder: 'rep-sub-builder' };
+            const mapa = { prontos: 'rep-sub-prontos', banco: 'rep-sub-banco', builder: 'rep-sub-builder', dmp: 'rep-sub-dmp' };
             Object.keys(mapa).forEach(function (k) {
                 const el = document.getElementById(mapa[k]);
                 if (el) el.classList.toggle('hidden', k !== nome);
@@ -4140,7 +4179,7 @@
                 }
             });
             REP_STATE.subAtual = nome;
-            if (nome === 'banco' || nome === 'builder') repIniciar();
+            if (nome === 'banco' || nome === 'builder' || nome === 'dmp') repIniciar();
             if (nome === 'banco') guiaIniciar();
         }
 
@@ -4150,8 +4189,10 @@
                 const hoje = new Date();
                 const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
                 const inicioMes = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0') + '-01';
+                const inicioAno = hoje.getFullYear() + '-01-01';
                 ['dbDateStart', 'builderDateStart'].forEach(function (id) { const el = document.getElementById(id); if (el && !el.value) el.value = inicioMes; });
-                ['dbDateEnd', 'builderDateEnd'].forEach(function (id) { const el = document.getElementById(id); if (el && !el.value) el.value = iso(hoje); });
+                ['dmpDateStart'].forEach(function (id) { const el = document.getElementById(id); if (el && !el.value) el.value = inicioAno; });
+                ['dbDateEnd', 'builderDateEnd', 'dmpDateEnd'].forEach(function (id) { const el = document.getElementById(id); if (el && !el.value) el.value = iso(hoje); });
             }
             repAtualizarCatalogo(false);
             guiaIniciar();
@@ -4401,6 +4442,26 @@
             }
         }
 
+        async function repExecutarDmpEvolucao() {
+            const ini = document.getElementById('dmpDateStart').value;
+            const fim = document.getElementById('dmpDateEnd').value;
+            if (!ini || !fim || ini > fim) { repStatus('dmpReportStatus', 'Informe um período válido.', 'erro'); return; }
+            document.getElementById('dmpReportResult').classList.add('hidden');
+            repStatusOcupado('dmpReportStatus', 'Lendo a última carga completa…');
+            try {
+                const dados = await repGet('executar_relatorio', { id: 'dmp_evolucao', inicio: ini, fim: fim });
+                REP_STATE.resultados.dmp = dados;
+                document.getElementById('dmpReportTitle').textContent = dados.titulo || 'DMP Evolução';
+                document.getElementById('dmpReportMeta').textContent = repMetaTexto(dados.meta);
+                document.getElementById('dmpReportBlocks').innerHTML = (dados.blocos || []).map(repHtmlBloco).join('') ||
+                    '<p class="text-sm text-slate-500">Sem dados no período.</p>';
+                document.getElementById('dmpReportResult').classList.remove('hidden');
+                repStatusParar('dmpReportStatus', 'Consulta concluída: ' + repContarLinhas(dados) + ' linha(s).', 'sucesso');
+            } catch (e) {
+                repStatusParar('dmpReportStatus', 'Não foi possível executar: ' + e.message, 'erro');
+            }
+        }
+
         function repResultadoParaLinhas(prefixo) {
             const dados = REP_STATE.resultados[prefixo];
             if (!dados) return [];
@@ -4426,7 +4487,7 @@
 
         function baixarResultadoRelatorioCSV(prefixo) {
             const linhas = repResultadoParaLinhas(prefixo);
-            if (!linhas.length) { repStatus(prefixo === 'db' ? 'dbReportStatus' : 'builderStatus', 'Execute a consulta antes de baixar o CSV.', 'aviso'); return; }
+            if (!linhas.length) { repStatus(prefixo === 'db' ? 'dbReportStatus' : (prefixo === 'dmp' ? 'dmpReportStatus' : 'builderStatus'), 'Execute a consulta antes de baixar o CSV.', 'aviso'); return; }
             const csv = '\uFEFF' + linhas.map(function (linha) {
                 return linha.map(function (celula) {
                     return '"' + String(celula ?? '').replace(/"/g, '""') + '"';
@@ -4843,7 +4904,7 @@
 
         async function baixarResultadoRelatorioPDF(prefixo) {
             const dados = REP_STATE.resultados[prefixo];
-            const elStatus = prefixo === 'db' ? 'dbReportStatus' : 'builderStatus';
+            const elStatus = prefixo === 'db' ? 'dbReportStatus' : (prefixo === 'dmp' ? 'dmpReportStatus' : 'builderStatus');
             if (!dados) { repStatus(elStatus, 'Execute a consulta antes de baixar o PDF.', 'aviso'); return; }
             await repPdfBaixar(dados, repNomeArquivo(prefixo).replace(/\.csv$/i, ''), elStatus);
         }
@@ -4951,7 +5012,7 @@
 
         async function copiarResultadoRelatorio(prefixo) {
             const linhas = repResultadoParaLinhas(prefixo);
-            const elStatus = prefixo === 'db' ? 'dbReportStatus' : 'builderStatus';
+            const elStatus = prefixo === 'db' ? 'dbReportStatus' : (prefixo === 'dmp' ? 'dmpReportStatus' : 'builderStatus');
             if (!linhas.length) { repStatus(elStatus, 'Execute a consulta antes de copiar os dados.', 'aviso'); return; }
             const texto = linhas.map(l => l.join('\t')).join('\n');
             const ok = await repCopiarTexto(texto);
