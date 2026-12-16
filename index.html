@@ -1124,8 +1124,8 @@
                                 <input id="guiaDataFim" type="date" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
                             </div>
                         </div>
-                        <p id="guiaPeriodoAviso" class="hidden text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg p-2 mt-2">O período máximo é de 90 dias (datas inclusivas). Ajuste as datas para continuar.</p>
-                        <p class="text-[11px] text-slate-500 mt-2">A consulta varre no máximo 90 dias por vez. As datas inicial e final são inclusivas.</p>
+                        <p id="guiaPeriodoAviso" class="hidden text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg p-2 mt-2">O período máximo é de 366 dias (datas inclusivas). Ajuste as datas para continuar.</p>
+                        <p class="text-[11px] text-slate-500 mt-2">A consulta varre no máximo 366 dias por vez. As datas inicial e final são inclusivas.</p>
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">
                             <div>
@@ -4069,7 +4069,7 @@
             { campo: 'data_retorno', rotulo: 'Data prevista de retorno' },
             { campo: 'data_ocorrencia', rotulo: 'Data da ocorrência' }
         ];
-        const REP_GUIA_MAX_DIAS = 90;
+        const REP_GUIA_MAX_DIAS = 366;
         const REP_GUIA_LIMITE_MAX = 5000;
 
         function repEsc(valor) {
@@ -6374,7 +6374,7 @@
             const dias = guiaDiffDias(def.data_inicio, def.data_fim);
             if (dias === null) return 'Informe datas válidas para o período.';
             if (dias < 1) return 'A data inicial não pode ser maior que a data final.';
-            if (dias > REP_GUIA_MAX_DIAS) return 'O período máximo é de 90 dias (datas inclusivas). Ajuste as datas para continuar.';
+            if (dias > REP_GUIA_MAX_DIAS) return 'O período máximo é de 366 dias (datas inclusivas). Ajuste as datas para continuar.';
             if (!def.colunas || !def.colunas.length) return 'Marque ao menos uma coluna do resultado (ou use “Padrão”/“Todas” em Opções de saída).';
             return '';
         }
@@ -6765,7 +6765,7 @@
                 fim = (document.getElementById('guiaDataFim').value || '');
             }
             if (!periodoSalvoValido && !guiaPeriodoOk(ini, fim)) {
-                repStatus('guiaStatus', 'A consulta salva não tem um período válido e o formulário também não. Informe um período de até 90 dias no formulário acima e tente novamente.', 'erro');
+                repStatus('guiaStatus', 'A consulta salva não tem um período válido e o formulário também não. Informe um período de até 366 dias no formulário acima e tente novamente.', 'erro');
                 const box = document.getElementById('guiaForm');
                 if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 return;
