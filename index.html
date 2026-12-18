@@ -973,6 +973,9 @@
                         <p id="repAvisoPermissaoDetalhe" class="hidden mt-1 font-mono text-[11px] text-amber-900"></p>
                         <button type="button" onclick="toggleConexaoBox()" class="mt-2 bg-amber-700 hover:bg-amber-800 text-white font-bold px-3 py-1.5 rounded text-[11px]">⚙️ Testar conexão / ver URL</button>
                     </div>
+                    <div id="repAvisoLeitor" class="hidden mt-3 text-xs text-blue-800 bg-blue-50 border border-blue-200 rounded-lg p-3">
+                        <p>👁️ Perfil <strong>Leitor</strong>: você pode consultar e exportar relatórios e executar consultas, mas não pode salvar nem excluir consultas.</p>
+                    </div>
                 </div>
 
                 <div id="rep-sub-prontos" class="space-y-6">
@@ -1585,7 +1588,7 @@
                     <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-5 pb-4 border-b border-slate-200">
                         <div>
                             <h2 class="text-xl font-bold text-slate-900">Permissões de acesso</h2>
-                            <p class="text-sm text-slate-500 mt-1">Libere ou bloqueie o acesso às <strong>Consultas do banco</strong> e à <strong>Criação de consultas</strong>. Todo colaborador <strong>@deso-se.com.br</strong> continua com acesso ao formulário, planilha, dashboard e relatórios prontos.</p>
+                            <p class="text-sm text-slate-500 mt-1">Defina o <strong>tipo de acesso</strong> de cada colaborador <strong>@deso-se.com.br</strong>: <strong>Proprietário</strong> (acesso total, não pode ser alterado nem removido), <strong>Editor</strong> (acessa relatórios e consultas e gerencia quem pode entrar) e <strong>Leitor</strong> (apenas consulta e exporta relatórios e consultas, sem gerenciar pessoas nem salvar/excluir consultas). Formulário, planilha e dashboard continuam liberados para o domínio.</p>
                         </div>
                         <span class="inline-flex w-fit items-center rounded-full bg-blue-100 text-blue-800 px-3 py-1 text-xs font-bold">ADMINISTRAÇÃO</span>
                     </div>
@@ -1600,10 +1603,10 @@
                             <input id="permObservacao" type="text" maxlength="200" placeholder="Ex.: analista de relatórios" class="w-full p-2.5 border border-slate-300 rounded-lg">
                         </div>
                         <div class="md:col-span-2">
-                            <label for="permPermitir" class="block text-xs font-bold text-slate-700 mb-1">Acesso</label>
-                            <select id="permPermitir" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
-                                <option value="SIM">Permitir</option>
-                                <option value="NAO">Bloquear</option>
+                            <label for="permPapel" class="block text-xs font-bold text-slate-700 mb-1">Tipo de acesso</label>
+                            <select id="permPapel" class="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
+                                <option value="LEITOR">Leitor</option>
+                                <option value="EDITOR">Editor</option>
                             </select>
                         </div>
                         <div class="md:col-span-1">
@@ -1617,8 +1620,8 @@
                 <div class="bg-white rounded-xl shadow-md p-6 border border-slate-200">
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
                         <div>
-                            <h3 class="font-bold text-lg text-slate-900">Pessoas com acesso liberado</h3>
-                            <p class="text-xs text-slate-500 mt-1">A lista vale para as Consultas do banco e para o construtor de consultas. As alterações passam a valer imediatamente.</p>
+                            <h3 class="font-bold text-lg text-slate-900">Pessoas e tipos de acesso</h3>
+                            <p class="text-xs text-slate-500 mt-1">O tipo de acesso vale para os relatórios, consultas do banco e consulta avançada. As alterações passam a valer imediatamente.</p>
                         </div>
                         <button type="button" onclick="carregarListaPermissoes(true)" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-3 py-1.5 rounded-lg text-xs">Atualizar lista</button>
                     </div>
@@ -2314,7 +2317,7 @@
         const GOOGLE_CLIENT_ID = '241593672873-ov3s5rb7nv56ij0kvpvmiu3teb5c46ko.apps.googleusercontent.com';
         const DOMINIO_PERMITIDO = 'deso-se.com.br';
         let usuarioLogado = null;
-        let permissoesUsuario = { consultasBanco: false, carregado: false, erro: '' };
+        let permissoesUsuario = { consultasBanco: false, papel: '', podeGerenciarPermissoes: false, podeGerenciarConsultas: false, carregado: false, erro: '' };
         let permissoesListaCarregada = false;
 
         function decodificarJwt(token) {
@@ -2383,7 +2386,7 @@
         function sairLogin() {
             sessionStorage.removeItem('cisu_id_token');
             if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
-            permissoesUsuario = { consultasBanco: false, carregado: true };
+            permissoesUsuario = { consultasBanco: false, papel: '', podeGerenciarPermissoes: false, podeGerenciarConsultas: false, carregado: true, erro: '' };
             resetConsultasRelatorios();
             aplicarPermissoesNaTela();
             mostrarTelaLogin();
@@ -2395,6 +2398,9 @@
         function aplicarPermissoesNaTela() {
             const permitido = permissoesUsuario.consultasBanco === true;
             const restrito = permissoesUsuario.carregado && !permitido;
+            const gerenciaPermissoes = permissoesUsuario.carregado && permissoesUsuario.podeGerenciarPermissoes === true;
+            const gerenciaConsultas = permissoesUsuario.carregado && permissoesUsuario.podeGerenciarConsultas === true;
+            const leitorSemEscrita = permissoesUsuario.carregado && permitido && !gerenciaConsultas;
 
             const btnBanco = document.getElementById('rep-sub-btn-banco');
             const btnBuilder = document.getElementById('rep-sub-btn-builder');
@@ -2413,9 +2419,23 @@
                 detalhe.classList.toggle('hidden', !restrito || !motivo);
             }
 
-            // A aba de administração só aparece para quem já tem acesso às consultas.
+            // A aba de administração só aparece para Editor e Proprietário.
             const btnPermissoes = document.getElementById('btn-permissoes-tab');
-            if (btnPermissoes) btnPermissoes.classList.toggle('hidden', !permitido);
+            if (btnPermissoes) btnPermissoes.classList.toggle('hidden', !gerenciaPermissoes);
+
+            // Perfil Leitor: pode consultar/exportar, mas não salvar nem excluir consultas.
+            const avisoLeitor = document.getElementById('repAvisoLeitor');
+            if (avisoLeitor) avisoLeitor.classList.toggle('hidden', !leitorSemEscrita);
+            ['btnGuiaSalvar', 'btnBuilderSave', 'btnSqlSave'].forEach(function (id) {
+                const b = document.getElementById(id);
+                if (b) b.classList.toggle('hidden', leitorSemEscrita);
+            });
+            if (permissoesUsuario.carregado && REP_STATE && REP_STATE.catalogo) {
+                try {
+                    if (typeof builderRenderSalvas === 'function') builderRenderSalvas();
+                    if (typeof guiaRenderSalvas === 'function') guiaRenderSalvas();
+                } catch (e) { /* listas ainda não montadas */ }
+            }
 
             if (restrito) {
                 const banco = document.getElementById('rep-sub-banco');
@@ -2423,7 +2443,10 @@
                 if ((banco && !banco.classList.contains('hidden')) || (builder && !builder.classList.contains('hidden'))) {
                     switchReportSub('prontos');
                 }
+            }
 
+            // Sem gestão de permissões (Leitor ou sem acesso): limpa a lista e sai da aba.
+            if (permissoesUsuario.carregado && !gerenciaPermissoes) {
                 const listaPerm = document.getElementById('permLista');
                 if (listaPerm) listaPerm.innerHTML = '';
                 permissoesListaCarregada = false;
@@ -2434,7 +2457,7 @@
         }
 
         async function carregarPermissoes() {
-            permissoesUsuario = { consultasBanco: false, carregado: false, erro: '' };
+            permissoesUsuario = { consultasBanco: false, papel: '', podeGerenciarPermissoes: false, podeGerenciarConsultas: false, carregado: false, erro: '' };
             permissoesListaCarregada = false;
 
             const campoUrl = document.getElementById('appscript_url');
@@ -2447,15 +2470,32 @@
                 const resp = await fetch(url.toString());
                 if (!resp.ok) throw new Error('Falha HTTP ' + resp.status);
                 const dados = await resp.json();
-                permissoesUsuario.consultasBanco = !!(dados && dados.encontrado && dados.consultas_banco);
+                const achou = !!(dados && dados.encontrado);
+                const permite = achou && !!dados.consultas_banco;
+                permissoesUsuario.consultasBanco = permite;
+                permissoesUsuario.papel = achou ? String(dados.papel || (permite ? 'editor' : 'nenhum')) : '';
+                // Compatibilidade com backend antigo (sem os campos novos): quem tinha acesso podia gerenciar.
+                permissoesUsuario.podeGerenciarPermissoes = achou
+                    ? (dados.pode_gerenciar_permissoes !== undefined ? !!dados.pode_gerenciar_permissoes : permite)
+                    : false;
+                permissoesUsuario.podeGerenciarConsultas = achou
+                    ? (dados.pode_gerenciar_consultas !== undefined ? !!dados.pode_gerenciar_consultas : permite)
+                    : false;
                 if (dados && dados.encontrado === false && dados.erro) permissoesUsuario.erro = String(dados.erro);
             } catch (e) {
                 permissoesUsuario.consultasBanco = false;
+                permissoesUsuario.podeGerenciarPermissoes = false;
+                permissoesUsuario.podeGerenciarConsultas = false;
                 permissoesUsuario.erro = descreverFalhaDeRede(e);
             }
 
             permissoesUsuario.carregado = true;
             aplicarPermissoesNaTela();
+        }
+
+        function perfilPodeGerenciarConsultas() {
+            if (!permissoesUsuario.carregado) return true;
+            return permissoesUsuario.podeGerenciarConsultas === true;
         }
 
         // Ao trocar de usuário, não deixa catálogo/resultados de consultas na memória.
@@ -2565,16 +2605,27 @@
             if (!wrap) return;
 
             if (!lista.length) {
-                wrap.innerHTML = '<p class="text-sm text-slate-500">Nenhuma permissão cadastrada ainda. Use o formulário acima para liberar o primeiro acesso.</p>';
+                wrap.innerHTML = '<p class="text-sm text-slate-500">Nenhuma permissão cadastrada ainda. Use o formulário acima para conceder o primeiro acesso.</p>';
                 return;
             }
 
+            const estilos = {
+                proprietario: 'bg-blue-100 text-blue-800',
+                editor: 'bg-indigo-100 text-indigo-800',
+                leitor: 'bg-emerald-100 text-emerald-800',
+                semacesso: 'bg-red-100 text-red-800'
+            };
+            const rotulos = {
+                proprietario: 'PROPRIETÁRIO',
+                editor: 'EDITOR',
+                leitor: 'LEITOR',
+                semacesso: 'SEM ACESSO'
+            };
+
             wrap.innerHTML = lista.map(function (p) {
-                const badge = p.proprietario
-                    ? '<span class="text-[10px] font-bold bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">PROPRIETÁRIO</span>'
-                    : p.permitido
-                        ? '<span class="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">LIBERADO</span>'
-                        : '<span class="text-[10px] font-bold bg-red-100 text-red-800 px-2 py-0.5 rounded-full">BLOQUEADO</span>';
+                const papelItem = p.proprietario ? 'proprietario' : (p.papel || (p.permitido ? 'editor' : 'nenhum'));
+                const chave = (papelItem === 'editor' || papelItem === 'leitor') ? papelItem : (p.proprietario ? 'proprietario' : 'semacesso');
+                const badge = '<span class="text-[10px] font-bold ' + estilos[chave] + ' px-2 py-0.5 rounded-full">' + rotulos[chave] + '</span>';
 
                 const obs = p.observacao
                     ? '<p class="text-xs text-slate-500 mt-1">' + repEsc(p.observacao) + '</p>'
@@ -2582,10 +2633,15 @@
 
                 const acoes = p.proprietario
                     ? '<span class="text-xs text-slate-400 whitespace-nowrap">Sempre com acesso</span>'
-                    : '<div class="flex gap-2 shrink-0">' +
-                        '<button type="button" data-email="' + repEsc(p.email) + '" onclick="alternarPermissaoUI(this.dataset.email, ' + (p.permitido ? 'false' : 'true') + ')" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-3 py-1.5 rounded-lg text-xs">' + (p.permitido ? 'Bloquear' : 'Liberar') + '</button>' +
-                        '<button type="button" data-email="' + repEsc(p.email) + '" onclick="removerPermissaoUI(this.dataset.email)" class="bg-red-50 hover:bg-red-100 text-red-700 font-bold px-3 py-1.5 rounded-lg text-xs border border-red-200">Remover</button>' +
-                      '</div>';
+                    : (function () {
+                        const papelAtual = (papelItem === 'editor' || papelItem === 'leitor') ? papelItem : 'nenhum';
+                        const proximo = papelAtual === 'editor' ? 'leitor' : 'editor';
+                        const rotuloBotao = papelAtual === 'editor' ? 'Tornar Leitor' : 'Tornar Editor';
+                        return '<div class="flex flex-wrap gap-2 shrink-0">' +
+                            '<button type="button" data-email="' + repEsc(p.email) + '" data-papel="' + proximo + '" onclick="alternarPermissaoUI(this.dataset.email, this.dataset.papel)" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-3 py-1.5 rounded-lg text-xs">' + rotuloBotao + '</button>' +
+                            '<button type="button" data-email="' + repEsc(p.email) + '" onclick="removerPermissaoUI(this.dataset.email)" class="bg-red-50 hover:bg-red-100 text-red-700 font-bold px-3 py-1.5 rounded-lg text-xs border border-red-200">Remover</button>' +
+                        '</div>';
+                    })();
 
                 return '<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-slate-200 p-3 bg-slate-50/60">' +
                     '<div class="min-w-0">' +
@@ -2602,7 +2658,8 @@
 
             const email = document.getElementById('permEmail').value.trim();
             const observacao = document.getElementById('permObservacao').value.trim();
-            const permitir = document.getElementById('permPermitir').value === 'SIM';
+            const papelSel = document.getElementById('permPapel');
+            const papel = papelSel && papelSel.value === 'EDITOR' ? 'editor' : 'leitor';
 
             if (!email) { permMostrarStatus('Informe o e-mail do colaborador.', 'erro'); return; }
 
@@ -2611,8 +2668,8 @@
             btn.textContent = 'Salvando…';
 
             try {
-                await permPost('permissoes_salvar', { email: email, permitir: permitir, observacao: observacao });
-                permMostrarStatus('Permissão de ' + email + ' atualizada para ' + (permitir ? 'LIBERADO' : 'BLOQUEADO') + '.', 'sucesso');
+                await permPost('permissoes_salvar', { email: email, papel: papel, observacao: observacao });
+                permMostrarStatus('Acesso de ' + email + ' definido como ' + (papel === 'editor' ? 'Editor' : 'Leitor') + '.', 'sucesso');
                 document.getElementById('permEmail').value = '';
                 document.getElementById('permObservacao').value = '';
                 await carregarListaPermissoes(true);
@@ -2625,13 +2682,14 @@
             }
         }
 
-        async function alternarPermissaoUI(email, permitir) {
+        async function alternarPermissaoUI(email, papel) {
+            const novo = papel === 'editor' ? 'editor' : 'leitor';
             const proprio = usuarioLogado && usuarioLogado.email && String(email).toLowerCase() === String(usuarioLogado.email).toLowerCase();
-            if (!permitir && proprio && !confirm('Isso vai bloquear o seu próprio acesso às consultas do banco. Continuar?')) return;
+            if (proprio && novo === 'leitor' && !confirm('Isso vai mudar o seu próprio acesso para Leitor. Você deixará de gerenciar permissões. Continuar?')) return;
 
             try {
-                await permPost('permissoes_salvar', { email: email, permitir: permitir });
-                permMostrarStatus('Permissão de ' + email + ' ' + (permitir ? 'liberada' : 'bloqueada') + '.', 'sucesso');
+                await permPost('permissoes_salvar', { email: email, papel: novo });
+                permMostrarStatus('Acesso de ' + email + ' definido como ' + (novo === 'editor' ? 'Editor' : 'Leitor') + '.', 'sucesso');
                 await carregarListaPermissoes(true);
                 await carregarPermissoes();
             } catch (e) {
@@ -2642,13 +2700,13 @@
         async function removerPermissaoUI(email) {
             const proprio = usuarioLogado && usuarioLogado.email && String(email).toLowerCase() === String(usuarioLogado.email).toLowerCase();
             const mensagem = proprio
-                ? 'Isso vai remover o seu próprio acesso às consultas do banco. Continuar?'
-                : 'Remover a permissão de ' + email + '?';
+                ? 'Isso vai remover o seu próprio acesso a relatórios e consultas. Continuar?'
+                : 'Remover o acesso de ' + email + '?';
             if (!confirm(mensagem)) return;
 
             try {
                 await permPost('permissoes_excluir', { email: email });
-                permMostrarStatus('Permissão de ' + email + ' removida.', 'sucesso');
+                permMostrarStatus('Acesso de ' + email + ' removido.', 'sucesso');
                 await carregarListaPermissoes(true);
                 await carregarPermissoes();
             } catch (e) {
@@ -5437,6 +5495,7 @@
         }
 
         async function builderSqlSalvar() {
+            if (!perfilPodeGerenciarConsultas()) { repStatus('builderStatus', 'Seu perfil de Leitor permite apenas consultar e exportar relatórios, sem salvar ou excluir consultas.', 'aviso'); return; }
             const btn = document.getElementById('btnSqlSave');
             const dados = builderSqlColetar();
             if (!dados.nome) { repStatus('builderStatus', 'Informe um nome para a consulta antes de salvar.', 'erro'); return; }
@@ -5561,6 +5620,7 @@
         function builderRenderSalvas() {
             const wrap = document.getElementById('savedQueriesList');
             if (!wrap) return;
+            const podeGerir = perfilPodeGerenciarConsultas();
             const salvas = (REP_STATE.catalogo && REP_STATE.catalogo.consultas_salvas) || [];
             if (!salvas.length) {
                 wrap.innerHTML = '<p class="text-sm text-slate-500">Nenhuma consulta salva ainda. Use o construtor acima e clique em “Salvar consulta”.</p>';
@@ -5576,8 +5636,10 @@
                     '<p class="text-[11px] text-slate-400 mt-1">Atualizada em ' + guiaDataBR(c.atualizado_em || c.criado_em || '-') + '</p></div>' +
                     '<div class="flex flex-wrap gap-2">' +
                     '<button type="button" onclick="repExecutarSalva(\'' + repEsc(c.id) + '\')" class="bg-blue-700 hover:bg-blue-800 text-white font-bold px-3 py-2 rounded-lg text-xs">Executar</button>' +
-                    '<button type="button" onclick="builderEditar(\'' + repEsc(c.id) + '\')" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-3 py-2 rounded-lg text-xs">Carregar</button>' +
-                    '<button type="button" onclick="builderExcluir(\'' + repEsc(c.id) + '\')" class="bg-red-100 hover:bg-red-200 text-red-700 font-bold px-3 py-2 rounded-lg text-xs">Excluir</button>' +
+                    (podeGerir
+                        ? '<button type="button" onclick="builderEditar(\'' + repEsc(c.id) + '\')" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-3 py-2 rounded-lg text-xs">Carregar</button>' +
+                          '<button type="button" onclick="builderExcluir(\'' + repEsc(c.id) + '\')" class="bg-red-100 hover:bg-red-200 text-red-700 font-bold px-3 py-2 rounded-lg text-xs">Excluir</button>'
+                        : '') +
                     '</div></div>';
             }).join('');
         }
@@ -5655,6 +5717,7 @@
         }
 
         async function builderSalvar() {
+            if (!perfilPodeGerenciarConsultas()) { repStatus('builderStatus', 'Seu perfil de Leitor permite apenas consultar e exportar relatórios, sem salvar ou excluir consultas.', 'aviso'); return; }
             const btn = document.getElementById('btnBuilderSave');
             let def;
             try { def = builderColetarDef(); } catch (e) { repStatus('builderStatus', e.message, 'erro'); return; }
@@ -5776,6 +5839,7 @@
         }
 
         async function builderExcluir(id) {
+            if (!perfilPodeGerenciarConsultas()) { repStatus('builderStatus', 'Seu perfil de Leitor permite apenas consultar e exportar relatórios, sem salvar ou excluir consultas.', 'aviso'); return; }
             const c = builderObterConsulta(id);
             if (!c) return;
             if (!confirm('Excluir a consulta “' + c.nome + '”? Esta ação não pode ser desfeita.')) return;
@@ -6580,6 +6644,7 @@
         }
 
         async function guiaSalvar() {
+            if (!perfilPodeGerenciarConsultas()) { repStatus('guiaStatus', 'Seu perfil de Leitor permite apenas consultar e exportar relatórios, sem salvar ou excluir consultas.', 'aviso'); return; }
             const nome = (document.getElementById('guiaNome').value || '').trim();
             if (!nome) {
                 repStatus('guiaStatus', 'Informe um nome para a consulta antes de salvar.', 'erro');
@@ -6903,6 +6968,7 @@
                     '<p class="text-xs text-slate-500 mt-1">Monte uma consulta acima e clique em “Salvar consulta”.</p></div>';
                 return;
             }
+            const podeGerir = perfilPodeGerenciarConsultas();
             wrap.innerHTML = salvas.map(function (c) {
                 const d = c.definicao || {};
                 const desc = c.descricao ? repEsc(c.descricao) : '<span class="text-slate-400">Sem descrição</span>';
@@ -6920,8 +6986,10 @@
                     '</div>' +
                     '<div class="flex flex-wrap gap-1.5 flex-none">' +
                         '<button type="button" onclick="guiaRodarSalva(\'' + repEsc(c.id) + '\')" class="bg-blue-700 hover:bg-blue-800 text-white font-bold px-2.5 py-1 rounded-md text-[11px]">▶ Rodar</button>' +
-                        '<button type="button" onclick="guiaEditar(\'' + repEsc(c.id) + '\')" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-2.5 py-1 rounded-md text-[11px]">Editar</button>' +
-                        '<button type="button" onclick="guiaExcluir(\'' + repEsc(c.id) + '\')" class="bg-red-100 hover:bg-red-200 text-red-700 font-bold px-2.5 py-1 rounded-md text-[11px]">Excluir</button>' +
+                        (podeGerir
+                            ? '<button type="button" onclick="guiaEditar(\'' + repEsc(c.id) + '\')" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-2.5 py-1 rounded-md text-[11px]">Editar</button>' +
+                              '<button type="button" onclick="guiaExcluir(\'' + repEsc(c.id) + '\')" class="bg-red-100 hover:bg-red-200 text-red-700 font-bold px-2.5 py-1 rounded-md text-[11px]">Excluir</button>'
+                            : '') +
                     '</div>' +
                 '</div>';
             }).join('');
@@ -6979,6 +7047,7 @@
         }
 
         async function guiaExcluir(id) {
+            if (!perfilPodeGerenciarConsultas()) { repStatus('guiaStatus', 'Seu perfil de Leitor permite apenas consultar e exportar relatórios, sem salvar ou excluir consultas.', 'aviso'); return; }
             const c = builderObterConsulta(id);
             if (!c) { repStatus('guiaStatus', 'Consulta não encontrada. Atualize a lista.', 'erro'); return; }
             if (!confirm('Excluir a consulta “' + c.nome + '”? Esta ação não pode ser desfeita.')) return;
@@ -7002,7 +7071,7 @@
         }
 
         function switchTab(tabId) {
-            if (tabId === 'permissoes-tab' && permissoesUsuario.carregado && !permissoesUsuario.consultasBanco) {
+            if (tabId === 'permissoes-tab' && permissoesUsuario.carregado && !permissoesUsuario.podeGerenciarPermissoes) {
                 tabId = 'form-tab';
             }
 
