@@ -2612,19 +2612,19 @@
             const estilos = {
                 proprietario: 'bg-blue-100 text-blue-800',
                 editor: 'bg-indigo-100 text-indigo-800',
-                leitor: 'bg-emerald-100 text-emerald-800',
-                semacesso: 'bg-red-100 text-red-800'
+                leitor: 'bg-emerald-100 text-emerald-800'
             };
             const rotulos = {
                 proprietario: 'PROPRIETÁRIO',
                 editor: 'EDITOR',
-                leitor: 'LEITOR',
-                semacesso: 'SEM ACESSO'
+                leitor: 'LEITOR'
             };
 
             wrap.innerHTML = lista.map(function (p) {
-                const papelItem = p.proprietario ? 'proprietario' : (p.papel || (p.permitido ? 'editor' : 'nenhum'));
-                const chave = (papelItem === 'editor' || papelItem === 'leitor') ? papelItem : (p.proprietario ? 'proprietario' : 'semacesso');
+                // No front não existe selo "SEM ACESSO": quem não é Proprietário nem Editor aparece como Leitor.
+                const papelBruto = p.papel || (p.permitido ? 'editor' : 'leitor');
+                const papelItem = p.proprietario ? 'proprietario' : (papelBruto === 'editor' ? 'editor' : 'leitor');
+                const chave = p.proprietario ? 'proprietario' : (papelItem === 'editor' ? 'editor' : 'leitor');
                 const badge = '<span class="text-[10px] font-bold ' + estilos[chave] + ' px-2 py-0.5 rounded-full">' + rotulos[chave] + '</span>';
 
                 const obs = p.observacao
@@ -2634,7 +2634,7 @@
                 const acoes = p.proprietario
                     ? '<span class="text-xs text-slate-400 whitespace-nowrap">Sempre com acesso</span>'
                     : (function () {
-                        const papelAtual = (papelItem === 'editor' || papelItem === 'leitor') ? papelItem : 'nenhum';
+                        const papelAtual = papelItem === 'editor' ? 'editor' : 'leitor';
                         const proximo = papelAtual === 'editor' ? 'leitor' : 'editor';
                         const rotuloBotao = papelAtual === 'editor' ? 'Tornar Leitor' : 'Tornar Editor';
                         return '<div class="flex flex-wrap gap-2 shrink-0">' +
