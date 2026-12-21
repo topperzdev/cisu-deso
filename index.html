@@ -514,10 +514,35 @@
         @media print {
             body { background: #fff !important; }
         }
+
+        #cisu-atividade { position:fixed; right:max(1rem,env(safe-area-inset-right)); bottom:max(1rem,env(safe-area-inset-bottom)); z-index:2147483000; width:min(18rem,calc(100vw - 2rem)); pointer-events:none; color:#163e53; background:#fff; border:1px solid #bacfd8; border-radius:12px; padding:12px 15px; box-shadow:0 4px 24px #183b5129; font:600 13px/1.4 system-ui,sans-serif; }
+        #cisu-atividade[hidden] { display:none; }
+        .cisu-atividade-texto { display:flex; justify-content:space-between; gap:10px; }
+        #cisu-quantidade { font-variant-numeric:tabular-nums; white-space:nowrap; }
+        #cisu-trilho { height:5px; margin-top:8px; border-radius:10px; background:#d9e9ed; overflow:hidden; }
+        #cisu-trilho span { display:block; height:100%; background:#00758a; border-radius:inherit; transition:width .18s ease-out; }
+        #cisu-trilho:not([aria-valuenow]) span { width:38%; animation:cisu-espera 1.4s ease-in-out infinite; }
+        @keyframes cisu-espera { from { transform:translateX(-100%); } to { transform:translateX(265%); } }
+        .app-nav { scrollbar-width:thin; scrollbar-color:#6292a7 transparent; }
+        .app-nav::-webkit-scrollbar { display:block; height:4px; }
+        .app-nav::-webkit-scrollbar-thumb { background:#6292a7; border-radius:4px; }
+        .app-nav button[aria-current="page"] { box-shadow:inset 0 -3px #83e6ca; }
+        .app-nav button:focus-visible { outline:2px solid white; outline-offset:-3px; }
+        main :is(button,a,input,textarea,select):focus-visible { outline:3px solid #127595; outline-offset:2px; }
+        @media (prefers-reduced-motion:reduce) {
+            #cisu-trilho span { transition:none; }
+            #cisu-trilho:not([aria-valuenow]) span { animation:none; width:100%; background:repeating-linear-gradient(110deg,#00758a 0 5px,#d1e8eb 5px 10px); }
+        }
+        @media print { #cisu-atividade { display:none !important; } }
     </style>
 
 </head>
 <body class="text-slate-800 font-sans min-h-screen">
+
+    <div id="cisu-atividade" hidden>
+        <div class="cisu-atividade-texto"><span id="cisu-etapa" role="status"></span><span id="cisu-quantidade" aria-hidden="true"></span></div>
+        <div id="cisu-trilho" role="progressbar" aria-labelledby="cisu-etapa" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+    </div>
 
     <!-- TELA DE LOGIN (Google, somente @deso-se.com.br) -->
     <div id="login_overlay" class="login-bg no-print fixed inset-0 z-[9999] flex items-start sm:items-center justify-center p-4 sm:p-6 overflow-auto" role="dialog" aria-modal="true" aria-label="Acesso ao SGO">
@@ -572,7 +597,7 @@
             <nav class="app-nav" aria-label="Navegação principal">
                 <button onclick="switchTab('reports-tab')" id="btn-reports-tab" class="px-4 py-2 text-sm font-medium rounded-md text-blue-200 hover:text-white transition"><span class="nav-ico" aria-hidden="true">📑</span>Criação de Relatórios</button>
                 <button onclick="switchTab('table-tab')" id="btn-table-tab" class="px-4 py-2 text-sm font-medium rounded-md text-blue-200 hover:text-white transition"><span class="nav-ico" aria-hidden="true">📊</span>Planilha de Controle</button>
-                <button onclick="switchTab('form-tab')" id="btn-form-tab" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white transition shadow"><span class="nav-ico" aria-hidden="true">📝</span>Formulário / Registro CISU</button>
+                <button onclick="switchTab('form-tab')" id="btn-form-tab" aria-current="page" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white transition shadow"><span class="nav-ico" aria-hidden="true">📝</span>Formulário / Registro CISU</button>
                 <button onclick="switchTab('dash-tab')" id="btn-dash-tab" class="px-4 py-2 text-sm font-medium rounded-md text-blue-200 hover:text-white transition"><span class="nav-ico" aria-hidden="true">📈</span>Dashboard Gerencial</button>
                 <button onclick="switchTab('permissoes-tab')" id="btn-permissoes-tab" class="hidden px-4 py-2 text-sm font-medium rounded-md text-blue-200 hover:text-white transition"><span class="nav-ico" aria-hidden="true">🔐</span>Permissões</button>
             </nav>
@@ -2467,7 +2492,7 @@
                 const url = new URL(urlInput.split('?')[0]);
                 url.searchParams.set('acao', 'permissoes');
                 url.searchParams.set('_', String(Date.now()));
-                const resp = await fetch(url.toString());
+                const resp = await cisuBuscar(url.toString());
                 if (!resp.ok) throw new Error('Falha HTTP ' + resp.status);
                 const dados = await resp.json();
                 const achou = !!(dados && dados.encontrado);
@@ -2545,7 +2570,7 @@
             const url = new URL(permBaseUrl());
             url.searchParams.set('acao', acao);
             url.searchParams.set('_', String(Date.now()));
-            const resp = await fetch(url.toString());
+            const resp = await cisuBuscar(url.toString());
             if (!resp.ok) throw new Error('Falha HTTP ' + resp.status);
             const dados = await resp.json();
             if (!dados || dados.encontrado === false) {
@@ -2556,7 +2581,7 @@
 
         async function permPost(acao, dados) {
             const corpo = Object.assign({ acao: acao }, dados || {});
-            const resp = await fetch(permBaseUrl(), {
+            const resp = await cisuBuscar(permBaseUrl(), {
                 method: 'POST',
                 body: new URLSearchParams({ data: JSON.stringify(corpo), token: obterTokenLogin() || '' })
             });
@@ -2729,6 +2754,76 @@
             else mostrarTelaLogin();
         }
 
+
+        const atividadesCisu = (() => {
+            const painel = document.getElementById('cisu-atividade');
+            const etapa = document.getElementById('cisu-etapa');
+            const quantidade = document.getElementById('cisu-quantidade');
+            const trilho = document.getElementById('cisu-trilho');
+            const tarefas = new Set();
+            let exibir = 0;
+            function atualizar() {
+                if (!tarefas.size) {
+                    clearTimeout(exibir);
+                    exibir = 0;
+                    painel.hidden = true;
+                    return;
+                }
+                const lista = Array.from(tarefas);
+                const tarefa = lista.find(t => t.prioridade) || lista[lista.length - 1];
+                if (etapa.textContent !== tarefa.nome) etapa.textContent = tarefa.nome;
+                quantidade.textContent = tarefa.detalhe;
+                if (tarefa.percentual == null) {
+                    trilho.removeAttribute('aria-valuenow');
+                    trilho.firstElementChild.style.width = '';
+                } else {
+                    trilho.setAttribute('aria-valuenow', String(tarefa.percentual));
+                    trilho.firstElementChild.style.width = tarefa.percentual + '%';
+                }
+                if (painel.hidden && !exibir) exibir = setTimeout(() => { painel.hidden = false; exibir = 0; }, 160);
+            }
+            return function iniciar(nome, prioridade = false) {
+                const tarefa = { nome, prioridade, detalhe:'', percentual:null };
+                tarefas.add(tarefa);
+                atualizar();
+                return {
+                    avancar(nome, detalhe, percentual = null) {
+                        Object.assign(tarefa, {nome, detalhe, percentual});
+                        atualizar();
+                    },
+                    encerrar() { tarefas.delete(tarefa); atualizar(); }
+                };
+            };
+        })();
+
+        if (document.readyState !== 'complete') {
+            const abertura = atividadesCisu('Abrindo o sistema');
+            window.addEventListener('load', () => abertura.encerrar(), {once:true});
+        }
+
+        async function cisuBuscar(input, opcoes, transporte = window.fetch) {
+            const tarefa = atividadesCisu('Aguardando o servidor');
+            try {
+                const resposta = await transporte(input, opcoes);
+                if (!resposta.body || !resposta.ok) return resposta;
+                const tamanho = Number(resposta.headers.get('Content-Length'));
+                const codificacao = resposta.headers.get('Content-Encoding');
+                const medir = tamanho > 0 && (codificacao === 'identity' || (resposta.type === 'basic' && !codificacao));
+                let recebido = 0;
+                tarefa.avancar('Recebendo dados', '');
+                const fluxo = typeof TransformStream === 'function' ? resposta.body.pipeThrough(new TransformStream({
+                    transform(parte, controlador) {
+                        recebido += parte.byteLength;
+                        const pct = medir && recebido <= tamanho ? Math.floor(recebido * 100 / tamanho) : null;
+                        tarefa.avancar('Recebendo dados', pct == null ? Math.ceil(recebido / 1024) + ' KiB' : pct + '%', pct);
+                        controlador.enqueue(parte);
+                    }
+                })) : resposta.body;
+                const corpo = await new Response(fluxo).blob();
+                return new Response(corpo, {status:resposta.status, statusText:resposta.statusText, headers:resposta.headers});
+            } finally { tarefa.encerrar(); }
+        }
+
         // Toda chamada ao Apps Script leva o token do login; sem login válido, volta para a tela de entrada
         const _fetchOriginal = window.fetch.bind(window);
         window.fetch = function (input, init) {
@@ -2833,7 +2928,7 @@
 
                 // Usa o fetch original para o teste não ser bloqueado pelo interceptor de login.
                 const disparar = (typeof _fetchOriginal === 'function') ? _fetchOriginal : window.fetch.bind(window);
-                const resp = await disparar(url.toString(), ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' });
+                const resp = await cisuBuscar(url.toString(), ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' }, disparar);
                 const texto = await resp.text();
                 let dados = null;
                 try { dados = JSON.parse(texto); } catch (e) { dados = null; }
@@ -2937,7 +3032,7 @@
                 const urlBusca = urlInput + "?chamado=" + encodeURIComponent(chamado) + "&token=" + encodeURIComponent(obterTokenLogin() || "");
 
                 // Fetch simples e seguro
-                const response = await fetch(urlBusca);
+                const response = await cisuBuscar(urlBusca);
                 const result = await response.json();
 
                 if (result.encontrado) {
@@ -3340,7 +3435,7 @@
                 const raw = document.getElementById('appscript_url').value.trim();
                 if (!raw) return;
                 const base = raw.split('?')[0];
-                const response = await fetch(base + '?acao=pontos_entrega&token=' + encodeURIComponent(obterTokenLogin() || ''));
+                const response = await cisuBuscar(base + '?acao=pontos_entrega&token=' + encodeURIComponent(obterTokenLogin() || ''));
                 if (!response.ok) return;
                 const result = await response.json();
                 if (result && result.encontrado && Array.isArray(result.unidades) && result.unidades.length) {
@@ -3772,7 +3867,7 @@
                 const timerDiario = ctrlDiario ? setTimeout(function () { ctrlDiario.abort(); }, 300000) : null;
                 let response;
                 try {
-                    response = await fetch(url.toString(), ctrlDiario ? { signal: ctrlDiario.signal } : undefined);
+                    response = await cisuBuscar(url.toString(), ctrlDiario ? { signal: ctrlDiario.signal } : undefined);
                 } finally {
                     if (timerDiario) clearTimeout(timerDiario);
                 }
@@ -3930,11 +4025,18 @@
             const month = document.getElementById(todos ? 'reportAllMonth' : 'reportMonth').value;
             if (!month) { mostrarStatusRelatorios('Selecione o mês do relatório.', 'erro'); return; }
             let base; try { base = obterBaseAppsScriptRelatorios(); } catch (e) { mostrarStatusRelatorios(e.message, 'erro'); return; }
+            const progressoMes = atividadesCisu('Consultando o mês', true);
             btn.disabled = true; btn.textContent = 'Consultando períodos...';
             document.getElementById('monthlyReportResult').classList.add('hidden');
             try {
                 const [year, monthNum] = month.split('-').map(Number);
                 const lastDay = new Date(year, monthNum, 0).getDate();
+                const totalPeriodos = Math.ceil(lastDay / 7);
+                let concluidos = 0;
+                function mostrarPeriodos() {
+                    progressoMes.avancar('Consultando o mês', concluidos + ' de ' + totalPeriodos + ' períodos', Math.round(100 * concluidos / totalPeriodos));
+                }
+                mostrarPeriodos();
                 const all = new Map(); let truncated = false; let scanned = 0;
                 const ausentesMensal = new Set();
                 for (let start = 1; start <= lastDay; start += 7) {
@@ -3951,6 +4053,8 @@
                     truncated = truncated || result.truncado === true; scanned += result.varridos || 0;
                     (result.cancelados_ausentes || []).forEach(x => ausentesMensal.add(String(x)));
                     (result.lista || []).forEach(item => { all.set(String(item.chatwoot_id), item); });
+                    concluidos++;
+                    mostrarPeriodos();
                 }
                 const records = Array.from(all.values()).sort((a,b) => Number(a.chatwoot_id) - Number(b.chatwoot_id));
                 const chaveDuracaoCalculada = 'duracao_calculada';
@@ -3989,7 +4093,7 @@
                     : 'Consulta mensal concluída. Datas e horas foram limpas (sem "T12:00:00.000Z"). Compare as colunas e os registros com o documento oficial antes de usar.',
                     avisosMensal.length ? 'erro' : 'sucesso');
             } catch (e) { mostrarStatusRelatorios('Não foi possível gerar o relatório mensal: ' + e.message, 'erro'); }
-            finally { btn.disabled = false; btn.textContent = todos ? 'Consultar todas as ocorrências do mês' : 'Consultar CISUs do mês'; }
+            finally { progressoMes.encerrar(); btn.disabled = false; btn.textContent = todos ? 'Consultar todas as ocorrências do mês' : 'Consultar CISUs do mês'; }
         }
 
         function renderizarTabelaRelatorioMensal() {
@@ -4167,7 +4271,7 @@
             if (ctrl) cfg.signal = ctrl.signal;
             const timer = ctrl ? setTimeout(function () { ctrl.abort(); }, REP_TIMEOUT_MS) : null;
             try {
-                return await fetch(url, cfg);
+                return await cisuBuscar(url, cfg);
             } catch (e) {
                 const msg = String((e && e.message) || '');
                 if (e && (e.name === 'AbortError' || /abort/i.test(msg))) {
@@ -7078,12 +7182,20 @@
             document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
             document.getElementById(tabId).classList.remove('hidden');
 
-            document.querySelectorAll('nav button').forEach(btn => {
+            document.querySelectorAll('.app-nav button').forEach(btn => {
+                btn.removeAttribute('aria-current');
                 btn.classList.remove('bg-blue-600', 'text-white', 'shadow');
                 btn.classList.add('text-blue-200');
             });
 
             const activeBtn = document.getElementById('btn-' + tabId);
+            activeBtn.setAttribute('aria-current','page');
+            const nav = activeBtn.parentElement;
+            if (nav.scrollWidth > nav.clientWidth) {
+                const item = activeBtn.getBoundingClientRect(), area = nav.getBoundingClientRect();
+                if (item.left < area.left) nav.scrollLeft += item.left - area.left;
+                else if (item.right > area.right) nav.scrollLeft += item.right - area.right;
+            }
             activeBtn.classList.add('bg-blue-600', 'text-white', 'shadow');
             activeBtn.classList.remove('text-blue-200');
 
@@ -7200,7 +7312,7 @@
         async function enviarRegistroParaPlanilha(dados) {
             const appscriptUrl = document.getElementById('appscript_url').value.trim();
             if (!appscriptUrl) throw new Error('URL do Apps Script não configurada na caixa amarela.');
-            const resp = await fetch(appscriptUrl, {
+            const resp = await cisuBuscar(appscriptUrl, {
                 method: 'POST',
                 body: new URLSearchParams({
                     data: JSON.stringify(dados),
@@ -7430,7 +7542,7 @@
                     url.searchParams.set('acao', 'responsabilidades');
                     url.searchParams.set('ids', lote.join(','));
                     url.searchParams.set('_', String(Date.now()));
-                    const resp = await fetch(url.toString());
+                    const resp = await cisuBuscar(url.toString());
                     if (!resp.ok) throw new Error('Falha HTTP ' + resp.status);
                     const dados = await resp.json();
                     if (!dados.encontrado) throw new Error(dados.erro || 'Consulta de responsabilidades indisponível.');
@@ -7499,7 +7611,7 @@
                 const url = new URL(urlInput.split('?')[0]);
                 url.searchParams.set('acao', 'registros');
                 url.searchParams.set('_', String(Date.now()));
-                const resp = await fetch(url.toString());
+                const resp = await cisuBuscar(url.toString());
                 if (!resp.ok) throw new Error('Falha HTTP ' + resp.status);
                 const dados = await resp.json();
                 if (!dados.encontrado) throw new Error(dados.erro || 'A planilha não retornou os registros.');
@@ -7563,7 +7675,7 @@
                 const url = new URL(urlInput.split('?')[0]);
                 url.searchParams.set('acao', 'proximo_cisu');
                 url.searchParams.set('_', String(Date.now()));
-                const resp = await fetch(url.toString());
+                const resp = await cisuBuscar(url.toString());
                 if (!resp.ok) return;
                 const dados = await resp.json();
                 if (reqId !== cisuRequestSeq) return;
