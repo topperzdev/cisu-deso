@@ -989,7 +989,7 @@
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
                         <div>
                             <h3 class="text-sm font-bold text-slate-800">CISUs em aberto</h3>
-                            <p class="text-[11px] text-slate-500 mt-1">CISUs abertas no período que ainda não têm registro de fechamento na planilha nem no Chatwoot.</p>
+                            <p class="text-[11px] text-slate-500 mt-1">CISUs abertas no período que ainda não foram encerradas na planilha nem no Chatwoot.</p>
                         </div>
                         <span id="dashEmAbertoResumo" class="text-xs font-bold text-amber-700"></span>
                     </div>
@@ -7761,7 +7761,7 @@
                 if (id && encerradosIds[id]) return false;
                 const base = dashBaseCisu(d.registro_cco);
                 if (base && encerradosBases[base]) return false;
-                if (d._cisuChatwoot && (d._cisuChatwoot.fechado || d._cisuChatwoot.cancelado)) return false;
+                if (d._cisuChatwoot && (d._cisuChatwoot.fechado || d._cisuChatwoot.cancelado || d._cisuChatwoot.resolvido || String(d._cisuChatwoot.status || '').trim().toLowerCase() === 'resolved')) return false;
                 return true;
             }).sort(function (a, b) {
                 const da = String((a && a.data_emissao) || '').slice(0, 10);
