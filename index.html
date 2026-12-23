@@ -989,7 +989,7 @@
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
                         <div>
                             <h3 class="text-sm font-bold text-slate-800">CISUs em aberto</h3>
-                            <p class="text-[11px] text-slate-500 mt-1">CISUs abertas no período que ainda não foram encerradas na planilha nem no Chatwoot.</p>
+                            <p class="text-[11px] text-slate-500 mt-1">CISUs abertas no período que ainda não foram encerradas na planilha nem no Chatwoot. CISUs de recorrência (e-mail) não entram nesta lista por não terem chamado no Chatwoot.</p>
                         </div>
                         <span id="dashEmAbertoResumo" class="text-xs font-bold text-amber-700"></span>
                     </div>
@@ -7742,6 +7742,16 @@
             return s;
         }
 
+        // CISU de Recorrência (e-mail) não tem chamado no Chatwoot: não dá para
+        // conferir se foi encerrada, então fica fora da contagem/lista "Em aberto".
+        function dashEhRecorrencia(d) {
+            if (!d) return false;
+            const flag = String(d.is_recorrencia == null ? '' : d.is_recorrencia).trim().toLowerCase();
+            if (flag === 'true' || flag === '1' || flag === 'sim') return true;
+            const chamado = String(d.chatwoot_id == null ? '' : d.chatwoot_id).toUpperCase();
+            return chamado.indexOf('RECORR') !== -1;
+        }
+
         // CISUs abertas no período (estágio INICIAL) que ainda não têm registro
         // de fechamento (FINAL) nem de cancelamento na planilha.
         function dashCalcularEmAberto(registros, filtrados) {
@@ -7757,6 +7767,7 @@
             });
             return (filtrados || []).filter(function (d) {
                 if (String((d && d.estagio) || '').trim().toUpperCase() !== 'INICIAL') return false;
+                if (dashEhRecorrencia(d)) return false;
                 const id = dashChatwootIdNumerico(d.chatwoot_id);
                 if (id && encerradosIds[id]) return false;
                 const base = dashBaseCisu(d.registro_cco);
