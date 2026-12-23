@@ -903,17 +903,21 @@
                     </div>
                 </div>
 
-                <div class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 md:gap-4">
+                <div class="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3 md:gap-4">
                     <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition">
                         <div class="flex items-center justify-between"><p class="text-[10px] text-slate-500 font-bold uppercase tracking-wide">Total de CISUs</p><span class="p-2 bg-blue-50 text-blue-600 rounded-lg text-sm">📊</span></div>
                         <h3 id="dash-kpi-total" class="text-2xl font-black text-slate-800 mt-2">0</h3>
                     </div>
                     <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition">
-                        <div class="flex items-center justify-between"><p class="text-[10px] text-slate-500 font-bold uppercase tracking-wide">Em aberto (Inicial)</p><span class="p-2 bg-amber-50 text-amber-600 rounded-lg text-sm">⏳</span></div>
+                        <div class="flex items-center justify-between"><p class="text-[10px] text-slate-500 font-bold uppercase tracking-wide">De Abertura (Inicial)</p><span class="p-2 bg-amber-50 text-amber-600 rounded-lg text-sm">⏳</span></div>
                         <h3 id="dash-kpi-inicial" class="text-2xl font-black text-amber-600 mt-2">0</h3>
                     </div>
                     <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition">
-                        <div class="flex items-center justify-between"><p class="text-[10px] text-slate-500 font-bold uppercase tracking-wide">Finalizadas</p><span class="p-2 bg-emerald-50 text-emerald-600 rounded-lg text-sm">✅</span></div>
+                        <div class="flex items-center justify-between"><p class="text-[10px] text-slate-500 font-bold uppercase tracking-wide">Em aberto</p><span class="p-2 bg-orange-50 text-orange-600 rounded-lg text-sm">🕒</span></div>
+                        <h3 id="dash-kpi-em-aberto" class="text-2xl font-black text-orange-600 mt-2">0</h3>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition">
+                        <div class="flex items-center justify-between"><p class="text-[10px] text-slate-500 font-bold uppercase tracking-wide">De Fechamento (Final)</p><span class="p-2 bg-emerald-50 text-emerald-600 rounded-lg text-sm">✅</span></div>
                         <h3 id="dash-kpi-final" class="text-2xl font-black text-emerald-600 mt-2">0</h3>
                     </div>
                     <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition">
@@ -978,6 +982,35 @@
                         <h3 class="text-sm font-bold text-slate-800 mb-1">Top unidades (UPSTREAM)</h3>
                         <p class="text-[11px] text-slate-500 mb-3">As 8 unidades com mais CISUs.</p>
                         <div class="h-64"><canvas id="chartSistema"></canvas></div>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+                        <div>
+                            <h3 class="text-sm font-bold text-slate-800">CISUs em aberto</h3>
+                            <p class="text-[11px] text-slate-500 mt-1">CISUs abertas no período que ainda não têm registro de fechamento na planilha nem no Chatwoot.</p>
+                        </div>
+                        <span id="dashEmAbertoResumo" class="text-xs font-bold text-amber-700"></span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm text-left">
+                            <thead>
+                                <tr class="text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-200">
+                                    <th class="py-2 pr-3 font-bold">Nº CISU</th>
+                                    <th class="py-2 pr-3 font-bold">Abertura</th>
+                                    <th class="py-2 pr-3 font-bold">Chamado</th>
+                                    <th class="py-2 pr-3 font-bold">Responsabilidade</th>
+                                    <th class="py-2 pr-3 font-bold">Intermitência</th>
+                                    <th class="py-2 pr-3 font-bold">Sistema (UPSTREAM)</th>
+                                    <th class="py-2 pr-3 font-bold">Cidade</th>
+                                    <th class="py-2 pr-3 font-bold">Emitido por</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dashEmAbertoCorpo" class="divide-y divide-slate-100 text-slate-700">
+                                <tr><td colspan="8" class="p-4 text-center text-sm text-slate-500">Carregando dados da planilha…</td></tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </div>
@@ -7502,15 +7535,18 @@
 
         // A coluna de responsabilidade da planilha fica vazia em registros antigos,
         // mesmo quando o chamado tem a informação no Chatwoot. Aqui completamos
-        // esses casos em lote pela rota acao=responsabilidades do Apps Script.
+        // esses casos em lote pela rota acao=responsabilidades do Apps Script, que
+        // também informa se a CISU de abertura já foi fechada/cancelada no Chatwoot.
         async function enriquecerResponsabilidadesDashboard() {
             if (dashRespEnriquecendo) return 0;
 
             const loteAtual = dashRegistros;
             const pendentes = loteAtual.filter(function (d) {
-                return dashRespVazia(d.responsabilidade_operacional) &&
-                    dashChatwootIdNumerico(d.chatwoot_id) &&
-                    !d._respConsultada;
+                const id = dashChatwootIdNumerico(d.chatwoot_id);
+                if (!id) return false;
+                const precisaResp = dashRespVazia(d.responsabilidade_operacional) && !d._respConsultada;
+                const precisaCisu = String(d.estagio || '').trim().toUpperCase() === 'INICIAL' && !d._cisuConsultada;
+                return precisaResp || precisaCisu;
             });
             if (!pendentes.length) return 0;
 
@@ -7528,7 +7564,7 @@
             });
 
             dashRespEnriquecendo = true;
-            if (status) status.textContent = 'Completando responsabilidades pelo Chatwoot… 0 de ' + ids.length + ' chamado(s)';
+            if (status) status.textContent = 'Completando dados pelo Chatwoot… 0 de ' + ids.length + ' chamado(s)';
 
             const mapa = {};
             const consultados = {};
@@ -7540,6 +7576,7 @@
                     const lote = ids.slice(i, i + 100);
                     const url = new URL(base);
                     url.searchParams.set('acao', 'responsabilidades');
+                    url.searchParams.set('detalhes', '1');
                     url.searchParams.set('ids', lote.join(','));
                     url.searchParams.set('_', String(Date.now()));
                     const resp = await cisuBuscar(url.toString());
@@ -7548,6 +7585,7 @@
                     if (!dados.encontrado) throw new Error(dados.erro || 'Consulta de responsabilidades indisponível.');
 
                     const recebidas = dados.mapa || {};
+                    const recebidasCisu = dados.cisu || {};
                     lote.forEach(function (id) {
                         consultados[id] = true;
                         if (recebidas[id]) mapa[id] = recebidas[id];
@@ -7557,21 +7595,29 @@
                     // Aplica o lote assim que ele chega: os gráficos vão sendo corrigidos aos poucos.
                     let mudou = false;
                     pendentes.forEach(function (d) {
-                        if (d._respConsultada) return;
                         const id = dashChatwootIdNumerico(d.chatwoot_id);
                         if (!consultados[id]) return;
-                        d._respConsultada = true;
-                        const valor = normalizaResponsabilidade(mapa[id]);
-                        if (valor) {
-                            d.responsabilidade_operacional = valor;
-                            d._respRecuperada = true;
-                            recuperados++;
-                            mudou = true;
+                        if (dashRespVazia(d.responsabilidade_operacional) && !d._respConsultada) {
+                            d._respConsultada = true;
+                            const valor = normalizaResponsabilidade(mapa[id]);
+                            if (valor) {
+                                d.responsabilidade_operacional = valor;
+                                d._respRecuperada = true;
+                                recuperados++;
+                                mudou = true;
+                            }
+                        }
+                        if (!d._cisuConsultada) {
+                            if (Object.prototype.hasOwnProperty.call(recebidasCisu, id)) {
+                                d._cisuChatwoot = recebidasCisu[id];
+                                if (String(d.estagio || '').trim().toUpperCase() === 'INICIAL') mudou = true;
+                            }
+                            d._cisuConsultada = true;
                         }
                     });
                     if (mudou) renderDashboard();
 
-                    if (status) status.textContent = 'Completando responsabilidades pelo Chatwoot… ' + processados + ' de ' + ids.length + ' chamado(s)';
+                    if (status) status.textContent = 'Completando dados pelo Chatwoot… ' + processados + ' de ' + ids.length + ' chamado(s)';
                 }
             } catch (e) {
                 // Mantém o que já foi recuperado; os que falharam serão tentados na próxima atualização.
@@ -7581,7 +7627,7 @@
 
             if (status) {
                 const complemento = recuperados ? ' • ' + recuperados + ' responsabilidade(s) completada(s) pelo Chatwoot' : '';
-                if (status.textContent.indexOf('Completando responsabilidades') === 0) {
+                if (status.textContent.indexOf('Completando dados') === 0) {
                     status.textContent = 'Atualizado em ' + new Date().toLocaleString('pt-BR') + ' • ' + loteAtual.length + ' registro(s) lido(s) da planilha' + complemento;
                 } else if (complemento && status.textContent.indexOf('responsabilidade(s) completada(s)') === -1) {
                     status.textContent += complemento;
@@ -7685,6 +7731,46 @@
             } catch (e) { /* sem numeração automática: o operador digita */ }
         }
 
+        // Remove a letra de estágio (A = abertura, F = fechamento, C = cancelado)
+        // para comparar CISUs pelo mesmo número-base (ex.: 1138F.2026 e 1138A.2026 → 1138.2026).
+        function dashBaseCisu(valor) {
+            let s = String(valor == null ? '' : valor).trim().toUpperCase();
+            s = s.replace(/COM\s*CISU/g, '').replace(/CISU/g, '').replace(/\s+/g, '');
+            s = s.replace(/^[-:;,./]+|[-:;,./]+$/g, '');
+            s = s.replace(/[AFC](?=(?:\/\d+)?[-.]?\d{4}$)/, '');
+            if (/[AFC]$/.test(s)) s = s.slice(0, -1);
+            return s;
+        }
+
+        // CISUs abertas no período (estágio INICIAL) que ainda não têm registro
+        // de fechamento (FINAL) nem de cancelamento na planilha.
+        function dashCalcularEmAberto(registros, filtrados) {
+            const encerradosIds = {};
+            const encerradosBases = {};
+            (registros || []).forEach(function (d) {
+                const estagio = String((d && d.estagio) || '').trim().toUpperCase();
+                if (estagio !== 'FINAL' && estagio !== 'CANCELADO') return;
+                const id = dashChatwootIdNumerico(d.chatwoot_id);
+                if (id) encerradosIds[id] = true;
+                const base = dashBaseCisu(d.registro_cco);
+                if (base) encerradosBases[base] = true;
+            });
+            return (filtrados || []).filter(function (d) {
+                if (String((d && d.estagio) || '').trim().toUpperCase() !== 'INICIAL') return false;
+                const id = dashChatwootIdNumerico(d.chatwoot_id);
+                if (id && encerradosIds[id]) return false;
+                const base = dashBaseCisu(d.registro_cco);
+                if (base && encerradosBases[base]) return false;
+                if (d._cisuChatwoot && (d._cisuChatwoot.fechado || d._cisuChatwoot.cancelado)) return false;
+                return true;
+            }).sort(function (a, b) {
+                const da = String((a && a.data_emissao) || '').slice(0, 10);
+                const db = String((b && b.data_emissao) || '').slice(0, 10);
+                if (da !== db) return da < db ? -1 : 1;
+                return (Number(a && a.id) || 0) - (Number(b && b.id) || 0);
+            });
+        }
+
         function renderDashboard() {
             const registros = dashRegistros.slice();
             const filtrados = registros.filter(function (d) {
@@ -7708,12 +7794,14 @@
                 const el = document.getElementById(id);
                 if (el) el.textContent = valor;
             };
+            const abertos = dashCalcularEmAberto(registros, filtrados);
             setKpi('dash-kpi-total', total);
             setKpi('dash-kpi-inicial', inicial);
             setKpi('dash-kpi-final', final);
             setKpi('dash-kpi-cancelado', cancelado);
             setKpi('dash-kpi-manutencao', manutencao);
             setKpi('dash-kpi-media', formatarHorasDashboard(media));
+            setKpi('dash-kpi-em-aberto', abertos.length);
 
             const resumo = { DESO: 0, 'IGUÁ': 0, MANANCIAL: 0, TERCEIROS: 0 };
             const respCounts = {};
@@ -7738,6 +7826,39 @@
             setKpi('dash-resp-terceiros', resumo.TERCEIROS);
             const elResumo = document.getElementById('dashRespResumo');
             if (elResumo) elResumo.textContent = 'Total no período: ' + total;
+
+            const elResumoEmAberto = document.getElementById('dashEmAbertoResumo');
+            if (elResumoEmAberto) {
+                elResumoEmAberto.textContent = abertos.length + (abertos.length === 1 ? ' CISU em aberto' : ' CISUs em aberto');
+            }
+            const corpoEmAberto = document.getElementById('dashEmAbertoCorpo');
+            if (corpoEmAberto) {
+                if (!abertos.length) {
+                    corpoEmAberto.innerHTML = '<tr><td colspan="8" class="p-4 text-center text-sm text-slate-500">Nenhuma CISU em aberto no período selecionado.</td></tr>';
+                } else {
+                    corpoEmAberto.innerHTML = abertos.map(function (d, idx) {
+                        const classeLinha = idx % 2 === 0 ? 'bg-white' : 'bg-slate-50';
+                        const cisu = repEsc(d.registro_cco || '—');
+                        const abertura = repEsc(d.data_emissao ? formatDate(d.data_emissao) : '—');
+                        const chamado = d.chatwoot_id ? '#' + repEsc(d.chatwoot_id) : '—';
+                        const resp = repEsc(dashNormalizarResp(d.responsabilidade_operacional));
+                        const tipo = repEsc(d.tipo_intermitencia || '—');
+                        const sistema = repEsc(d.sistema_upstream || '—');
+                        const cidade = repEsc(d.cidade || '—');
+                        const emissor = repEsc(d.nome_emissor || '—');
+                        return '<tr class="' + classeLinha + '">'
+                            + '<td class="p-2 border align-top font-mono text-xs">' + cisu + '</td>'
+                            + '<td class="p-2 border align-top whitespace-nowrap">' + abertura + '</td>'
+                            + '<td class="p-2 border align-top">' + chamado + '</td>'
+                            + '<td class="p-2 border align-top">' + resp + '</td>'
+                            + '<td class="p-2 border align-top">' + tipo + '</td>'
+                            + '<td class="p-2 border align-top">' + sistema + '</td>'
+                            + '<td class="p-2 border align-top">' + cidade + '</td>'
+                            + '<td class="p-2 border align-top">' + emissor + '</td>'
+                            + '</tr>';
+                    }).join('');
+                }
+            }
 
             if (typeof Chart !== 'function') return;
 
