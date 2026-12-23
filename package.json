@@ -1,0 +1,14 @@
+{
+  "name": "cisu-deso",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SGO/CISU: site estatico e backend Google Apps Script",
+  "scripts": {
+    "test": "node tests/run_all.js",
+    "check": "node scripts/check.js",
+    "ci": "npm run check && npm test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

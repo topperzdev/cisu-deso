@@ -1678,6 +1678,19 @@
                 <div class="bg-white rounded-xl shadow-md p-6 border border-slate-200">
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
                         <div>
+                            <h3 class="font-bold text-lg text-slate-900">Saúde das automações</h3>
+                            <p class="text-xs text-slate-500 mt-1">Última carga completa da Consulta Padrão, backup diário da planilha e falhas recentes registradas.</p>
+                        </div>
+                        <button type="button" onclick="carregarSaudeAutomacoes(true)" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-3 py-1.5 rounded-lg text-xs">Atualizar</button>
+                    </div>
+                    <div id="saudeAutomacoes" class="text-sm text-slate-600">
+                        <p class="text-sm text-slate-500">Clique em Atualizar para consultar o estado das automações.</p>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-md p-6 border border-slate-200">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+                        <div>
                             <h3 class="font-bold text-lg text-slate-900">Pessoas e tipos de acesso</h3>
                             <p class="text-xs text-slate-500 mt-1">O tipo de acesso vale para os relatórios, consultas do banco e consulta avançada. As alterações passam a valer imediatamente.</p>
                         </div>
@@ -2639,6 +2652,63 @@
                         : ['bg-blue-50', 'border-blue-200', 'text-blue-800'];
             el.textContent = msg;
             el.classList.add(...cls);
+        }
+
+        function saudeAutomacoesData(v) {
+            if (!v) return '—';
+            var d = new Date(v);
+            if (isNaN(d.getTime())) return String(v);
+            return d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+        }
+
+        async function carregarSaudeAutomacoes(forcar) {
+            var box = document.getElementById('saudeAutomacoes');
+            if (!box) return;
+            box.innerHTML = '<p class="text-sm text-slate-500">Carregando…</p>';
+            try {
+                var dados = await repGet('saude');
+                var pub = dados && dados.publicacao ? dados.publicacao : null;
+                var estado = (dados && dados.estado) || {};
+                var carga = estado.carga || null;
+                var execucoes = (dados && Array.isArray(dados.execucoes)) ? dados.execucoes : [];
+                var erros = (dados && Array.isArray(dados.erros)) ? dados.erros : [];
+                var html = '';
+                html += '<div class="rounded-lg border border-slate-200 bg-slate-50 p-3 mb-3">';
+                html += '<div class="text-xs font-bold uppercase tracking-wide text-slate-500">Consulta Padrão</div>';
+                html += '<div class="mt-1 text-sm text-slate-800">Última carga completa: <strong>' + repEsc(saudeAutomacoesData(pub ? pub.concluida_em : null)) + '</strong></div>';
+                if (carga) {
+                    html += '<div class="mt-2 text-xs text-slate-600">Carga em andamento: fase <strong>' + repEsc(carga.fase || '—') + '</strong>, página ' + repEsc(carga.pagina == null ? '—' : carga.pagina) + ', item ' + repEsc(carga.indice || 0) + ' de ' + repEsc(carga.itens_na_fila || 0) + '. Último avanço: ' + repEsc(saudeAutomacoesData(carga.atualizado_em)) + '.</div>';
+                    if (carga.falha) {
+                        html += '<div class="mt-2 rounded-md bg-amber-50 border border-amber-200 p-2 text-xs text-amber-900">Falha pendente em <strong>' + repEsc(carga.falha.chave || 'etapa') + '</strong> (tentativa ' + repEsc(carga.falha.tentativas || 0) + '): ' + repEsc(carga.falha.mensagem || '') + '</div>';
+                    }
+                } else {
+                    html += '<div class="mt-1 text-xs text-slate-500">Nenhuma carga em andamento no momento.</div>';
+                }
+                if (estado.ultimo_erro) html += '<div class="mt-2 rounded-md bg-amber-50 border border-amber-200 p-2 text-xs text-amber-900">Último erro registrado: ' + repEsc(estado.ultimo_erro) + '</div>';
+                if (estado.limpeza_pendente) html += '<div class="mt-2 text-xs text-slate-500">Limpeza de cargas antigas pendente.</div>';
+                html += '</div>';
+
+                html += '<div class="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">Últimas execuções</div>';
+                if (!execucoes.length) {
+                    html += '<p class="text-sm text-slate-500">Nenhuma execução registrada ainda. Se a tabela ainda não existir no Supabase, execute o consulta_padrao.sql atualizado.</p>';
+                } else {
+                    html += '<div class="overflow-x-auto"><table class="min-w-full text-xs"><thead><tr class="text-left text-slate-500 border-b border-slate-200"><th class="py-1.5 pr-3">Quando</th><th class="py-1.5 pr-3">Automação</th><th class="py-1.5 pr-3">Status</th><th class="py-1.5 pr-3">Duração</th><th class="py-1.5">Mensagem</th></tr></thead><tbody>';
+                    execucoes.slice(0, 15).forEach(function (e) {
+                        var st = String(e.status || '').toLowerCase();
+                        var cor = st === 'ok' ? 'bg-emerald-100 text-emerald-800' : (st === 'erro' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800');
+                        var dur = Number(e.duracao_ms);
+                        var durTxt = isFinite(dur) ? (dur >= 60000 ? Math.round(dur / 60000) + ' min' : (dur >= 1000 ? Math.round(dur / 1000) + ' s' : dur + ' ms')) : '—';
+                        html += '<tr class="border-b border-slate-100 align-top"><td class="py-1.5 pr-3 whitespace-nowrap text-slate-600">' + repEsc(saudeAutomacoesData(e.criado_em || e.inicio)) + '</td><td class="py-1.5 pr-3 text-slate-700">' + repEsc(e.tipo || '—') + '</td><td class="py-1.5 pr-3"><span class="inline-flex rounded-full px-2 py-0.5 font-bold ' + cor + '">' + repEsc(e.status || '—') + '</span></td><td class="py-1.5 pr-3 whitespace-nowrap text-slate-600">' + repEsc(durTxt) + '</td><td class="py-1.5 text-slate-600">' + repEsc(e.mensagem || '') + '</td></tr>';
+                    });
+                    html += '</tbody></table></div>';
+                }
+                if (erros.length) {
+                    html += '<div class="mt-3 rounded-md bg-amber-50 border border-amber-200 p-2 text-xs text-amber-900">' + erros.map(function (x) { return repEsc(x); }).join('<br>') + '</div>';
+                }
+                box.innerHTML = html;
+            } catch (e) {
+                box.innerHTML = '<div class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">Não foi possível carregar a saúde das automações: ' + repEsc(e && e.message ? e.message : String(e)) + '</div>';
+            }
         }
 
         async function carregarListaPermissoes(forcar) {
