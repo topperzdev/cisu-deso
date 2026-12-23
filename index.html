@@ -595,9 +595,9 @@
             </div>
             </div>
             <nav class="app-nav" aria-label="Navegação principal">
-                <button onclick="switchTab('reports-tab')" id="btn-reports-tab" class="px-4 py-2 text-sm font-medium rounded-md text-blue-200 hover:text-white transition"><span class="nav-ico" aria-hidden="true">📑</span>Criação de Relatórios</button>
+                <button onclick="switchTab('reports-tab')" id="btn-reports-tab" aria-current="page" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white transition shadow"><span class="nav-ico" aria-hidden="true">📑</span>Criação de Relatórios</button>
                 <button onclick="switchTab('table-tab')" id="btn-table-tab" class="px-4 py-2 text-sm font-medium rounded-md text-blue-200 hover:text-white transition"><span class="nav-ico" aria-hidden="true">📊</span>Planilha de Controle</button>
-                <button onclick="switchTab('form-tab')" id="btn-form-tab" aria-current="page" class="px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white transition shadow"><span class="nav-ico" aria-hidden="true">📝</span>Formulário / Registro CISU</button>
+                <button onclick="switchTab('form-tab')" id="btn-form-tab" class="px-4 py-2 text-sm font-medium rounded-md text-blue-200 hover:text-white transition"><span class="nav-ico" aria-hidden="true">📝</span>Formulário / Registro CISU</button>
                 <button onclick="switchTab('dash-tab')" id="btn-dash-tab" class="px-4 py-2 text-sm font-medium rounded-md text-blue-200 hover:text-white transition"><span class="nav-ico" aria-hidden="true">📈</span>Dashboard Gerencial</button>
                 <button onclick="switchTab('permissoes-tab')" id="btn-permissoes-tab" class="hidden px-4 py-2 text-sm font-medium rounded-md text-blue-200 hover:text-white transition"><span class="nav-ico" aria-hidden="true">🔐</span>Permissões</button>
             </nav>
@@ -619,7 +619,7 @@
         </div>
 
         <!-- TAB 1: FORMULÁRIO DE ENTRADA -->
-        <section id="form-tab" class="tab-content block">
+        <section id="form-tab" class="tab-content hidden">
             <div class="bg-white rounded-xl shadow-md p-6 border border-slate-200">
                 <div class="flex flex-col md:flex-row justify-between md:items-center mb-6 pb-4 border-b border-slate-200 gap-4">
                     <div>
@@ -1017,7 +1017,7 @@
         </section>
 
         <!-- TAB 4: CRIAÇÃO DE RELATÓRIOS (PROTÓTIPO) -->
-        <section id="reports-tab" class="tab-content hidden">
+        <section id="reports-tab" class="tab-content block">
             <div class="space-y-6">
                 <div class="bg-white rounded-xl shadow-md p-3 border border-slate-200">
                     <div class="flex flex-wrap gap-2" id="repSubNav" aria-label="Seções de relatórios">
@@ -2510,7 +2510,7 @@
                 permissoesListaCarregada = false;
 
                 const tabPerm = document.getElementById('permissoes-tab');
-                if (tabPerm && !tabPerm.classList.contains('hidden')) switchTab('form-tab');
+                if (tabPerm && !tabPerm.classList.contains('hidden')) switchTab('reports-tab');
             }
         }
 
@@ -7209,7 +7209,7 @@
 
         function switchTab(tabId) {
             if (tabId === 'permissoes-tab' && permissoesUsuario.carregado && !permissoesUsuario.podeGerenciarPermissoes) {
-                tabId = 'form-tab';
+                tabId = 'reports-tab';
             }
 
             document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
