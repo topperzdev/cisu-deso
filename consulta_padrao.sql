@@ -28,6 +28,9 @@ create table if not exists public.cisu_padrao_publicacao (
   carga uuid not null,
   concluida_em timestamptz not null
 );
+-- atualizada_em muda a cada sincronização incremental/webhook do worker.
+alter table public.cisu_padrao_publicacao add column if not exists atualizada_em timestamptz;
+update public.cisu_padrao_publicacao set atualizada_em = concluida_em where atualizada_em is null;
 alter table public.cisu_padrao_linhas enable row level security;
 alter table public.cisu_padrao_publicacao enable row level security;
 alter table public.cisu_chatwoot_objetos enable row level security;
@@ -44,8 +47,10 @@ begin
   if not exists (select 1 from public.cisu_padrao_linhas where carga = lote) then
     return false;
   end if;
-  insert into public.cisu_padrao_publicacao values (1, lote, clock_timestamp())
-    on conflict (id) do update set carga = excluded.carga, concluida_em = excluded.concluida_em;
+  insert into public.cisu_padrao_publicacao (id, carga, concluida_em, atualizada_em)
+  values (1, lote, clock_timestamp(), clock_timestamp())
+    on conflict (id) do update set carga = excluded.carga,
+      concluida_em = excluded.concluida_em, atualizada_em = excluded.atualizada_em;
   return true;
 end;
 $$;
@@ -102,6 +107,16 @@ revoke all on public.cisu_execucoes from public, anon, authenticated;
 grant select, insert, update, delete on public.cisu_execucoes to service_role;
 grant usage, select on sequence public.cisu_execucoes_id_seq to service_role;
 
+-- Estado do worker (cursor incremental, última reconciliação, último webhook).
+create table if not exists public.cisu_worker_estado (
+  chave text primary key,
+  valor jsonb not null default '{}'::jsonb,
+  atualizado_em timestamptz not null default now()
+);
+alter table public.cisu_worker_estado enable row level security;
+revoke all on public.cisu_worker_estado from public, anon, authenticated;
+grant select, insert, update, delete on public.cisu_worker_estado to service_role;
+
 create or replace function public.cisu_registrar_execucao(
   p_tipo text,
   p_status text,
@@ -140,11 +155,21 @@ begin
 end;
 $$;
 
+-- Maior ID numérico de mensagem já salvo para a conversa. Usado pelo worker
+-- para buscar somente mensagens novas (?after=<id>).
+create or replace function public.cisu_worker_ultima_mensagem(p_carga uuid, p_conversa bigint)
+returns bigint language sql stable security invoker set search_path = '' as $$
+  select max(case when o.id ~ '^[0-9]+$' then o.id::bigint end)
+  from public.cisu_chatwoot_objetos o
+  where o.carga = p_carga and o.tipo = 'mensagem' and o.conversa_id = p_conversa;
+$$;
+
 -- Uma leitura transacional devolve os dados e a data da mesma carga.
 create or replace function public.cisu_consultar_padrao(inicio date, fim date)
 returns jsonb language sql stable security invoker set search_path = '' as $$
   select jsonb_build_object(
-    'atualizado_em', p.concluida_em,
+    'atualizado_em', coalesce(p.atualizada_em, p.concluida_em),
+    'carga_concluida_em', p.concluida_em,
     'linhas', coalesce((
       select jsonb_agg(l.dados order by l.chamado)
       from public.cisu_padrao_linhas l
@@ -154,6 +179,6 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
     ), '[]'::jsonb)
   ) from public.cisu_padrao_publicacao p where p.id = 1;
 $$;
-revoke all on function public.cisu_publicar_padrao(uuid), public.cisu_consultar_padrao(date,date), public.cisu_limpar_cargas_antigas(uuid, integer), public.cisu_registrar_execucao(text, text, timestamptz, timestamptz, integer, text, jsonb) from public, anon, authenticated;
-grant execute on function public.cisu_publicar_padrao(uuid), public.cisu_consultar_padrao(date,date), public.cisu_limpar_cargas_antigas(uuid, integer), public.cisu_registrar_execucao(text, text, timestamptz, timestamptz, integer, text, jsonb) to service_role;
+revoke all on function public.cisu_publicar_padrao(uuid), public.cisu_consultar_padrao(date,date), public.cisu_limpar_cargas_antigas(uuid, integer), public.cisu_registrar_execucao(text, text, timestamptz, timestamptz, integer, text, jsonb), public.cisu_worker_ultima_mensagem(uuid, bigint) from public, anon, authenticated;
+grant execute on function public.cisu_publicar_padrao(uuid), public.cisu_consultar_padrao(date,date), public.cisu_limpar_cargas_antigas(uuid, integer), public.cisu_registrar_execucao(text, text, timestamptz, timestamptz, integer, text, jsonb), public.cisu_worker_ultima_mensagem(uuid, bigint) to service_role;
 commit;

@@ -143,13 +143,16 @@ check('execucaoSaude_ reúne publicação, execuções e estado local', () => {
   h.state.store.CISU_PADRAO_ULTIMO_ERRO = '2026-12-23T12:00:00Z erro';
   h.state.store.CISU_PADRAO_LIMPEZA = 'c0';
   h.sandbox.padraoApi_ = rota => {
-    if (rota.indexOf('cisu_padrao_publicacao') === 0) return [{ carga: 'pub', concluida_em: '2026-12-23T06:00:00Z' }];
+    if (rota.indexOf('cisu_padrao_publicacao') === 0) return [{ carga: 'pub', concluida_em: '2026-12-23T06:00:00Z', atualizada_em: '2026-12-23T09:30:00Z' }];
     if (rota.indexOf('cisu_execucoes') === 0) return [{ id: 1, tipo: 'backup', status: 'ok', criado_em: '2026-12-23T05:00:00Z', duracao_ms: 2000 }];
+    if (rota.indexOf('cisu_worker_estado') === 0) return [{ chave: 'incremental', valor: { cursor: 123, ultima_execucao: { status: 'ok' } }, atualizado_em: '2026-12-23T09:31:00Z' }];
     throw new Error('rota inesperada ' + rota);
   };
   const out = h.sandbox.execucaoSaude_();
   assert.strictEqual(out.encontrado, true);
   assert.strictEqual(out.publicacao.carga, 'pub');
+  assert.strictEqual(out.publicacao.atualizada_em, '2026-12-23T09:30:00Z');
+  assert.strictEqual(out.worker.incremental.valor.cursor, 123);
   assert.strictEqual(out.execucoes.length, 1);
   assert.strictEqual(out.estado.carga.fase, 'conversas');
   assert.strictEqual(out.estado.carga.itens_na_fila, 3);

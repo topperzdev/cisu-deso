@@ -1679,7 +1679,7 @@
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
                         <div>
                             <h3 class="font-bold text-lg text-slate-900">Saúde das automações</h3>
-                            <p class="text-xs text-slate-500 mt-1">Última carga completa da Consulta Padrão, backup diário da planilha e falhas recentes registradas.</p>
+                            <p class="text-xs text-slate-500 mt-1">Atualização da Consulta Padrão, worker em tempo real, backup diário da planilha e falhas recentes registradas.</p>
                         </div>
                         <button type="button" onclick="carregarSaudeAutomacoes(true)" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-3 py-1.5 rounded-lg text-xs">Atualizar</button>
                     </div>
@@ -2676,6 +2676,7 @@
                 html += '<div class="rounded-lg border border-slate-200 bg-slate-50 p-3 mb-3">';
                 html += '<div class="text-xs font-bold uppercase tracking-wide text-slate-500">Consulta Padrão</div>';
                 html += '<div class="mt-1 text-sm text-slate-800">Última carga completa: <strong>' + repEsc(saudeAutomacoesData(pub ? pub.concluida_em : null)) + '</strong></div>';
+                html += '<div class="mt-0.5 text-xs text-slate-600">Dados atualizados em: <strong>' + repEsc(saudeAutomacoesData(pub ? (pub.atualizada_em || pub.concluida_em) : null)) + '</strong></div>';
                 if (carga) {
                     html += '<div class="mt-2 text-xs text-slate-600">Carga em andamento: fase <strong>' + repEsc(carga.fase || '—') + '</strong>, página ' + repEsc(carga.pagina == null ? '—' : carga.pagina) + ', item ' + repEsc(carga.indice || 0) + ' de ' + repEsc(carga.itens_na_fila || 0) + '. Último avanço: ' + repEsc(saudeAutomacoesData(carga.atualizado_em)) + '.</div>';
                     if (carga.falha) {
@@ -2687,6 +2688,36 @@
                 if (estado.ultimo_erro) html += '<div class="mt-2 rounded-md bg-amber-50 border border-amber-200 p-2 text-xs text-amber-900">Último erro registrado: ' + repEsc(estado.ultimo_erro) + '</div>';
                 if (estado.limpeza_pendente) html += '<div class="mt-2 text-xs text-slate-500">Limpeza de cargas antigas pendente.</div>';
                 html += '</div>';
+
+                var worker = (dados && dados.worker) || {};
+                var workerInc = worker.incremental && worker.incremental.valor ? worker.incremental.valor : null;
+                var workerRec = worker.reconciliacao && worker.reconciliacao.valor ? worker.reconciliacao.valor : null;
+                var workerWeb = worker.webhook && worker.webhook.valor ? worker.webhook.valor : null;
+                if (workerInc || workerRec || workerWeb) {
+                    html += '<div class="rounded-lg border border-slate-200 bg-slate-50 p-3 mb-3">';
+                    html += '<div class="text-xs font-bold uppercase tracking-wide text-slate-500">Worker em tempo real</div>';
+                    if (workerInc) {
+                        var incUlt = workerInc.ultima_execucao || {};
+                        var incStatus = String(incUlt.status || 'pendente').toLowerCase();
+                        var incCor = incStatus === 'ok' ? 'bg-emerald-100 text-emerald-800' : (incStatus === 'erro' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800');
+                        html += '<div class="mt-2 text-xs text-slate-700"><strong>Sincronização incremental</strong> <span class="inline-flex rounded-full px-2 py-0.5 font-bold ' + incCor + '">' + repEsc(incStatus) + '</span>';
+                        html += '<div class="text-slate-600 mt-0.5">' + repEsc(incUlt.processados == null ? 0 : incUlt.processados) + ' avaliada(s), ' + repEsc(incUlt.atualizados || 0) + ' atualizada(s), ' + repEsc(incUlt.ignorados || 0) + ' ignorada(s), ' + repEsc(incUlt.erros || 0) + ' erro(s) · ' + repEsc(saudeAutomacoesData(incUlt.em || (worker.incremental && worker.incremental.atualizado_em) || workerInc.atualizado_em)) + '</div></div>';
+                    }
+                    if (workerRec) {
+                        var recStatus = String(workerRec.status || 'pendente').toLowerCase();
+                        var recCor = recStatus === 'ok' ? 'bg-emerald-100 text-emerald-800' : (recStatus === 'erro' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800');
+                        html += '<div class="mt-2 text-xs text-slate-700"><strong>Reconciliação completa</strong> <span class="inline-flex rounded-full px-2 py-0.5 font-bold ' + recCor + '">' + repEsc(recStatus) + '</span>';
+                        html += '<div class="text-slate-600 mt-0.5">' + repEsc(workerRec.total == null ? 0 : workerRec.total) + ' verificada(s), ' + repEsc(workerRec.atualizados || 0) + ' atualizada(s), ' + repEsc(workerRec.removidos || 0) + ' removida(s), ' + repEsc(workerRec.erros || 0) + ' erro(s) · ' + repEsc(saudeAutomacoesData(workerRec.ultima_em || workerRec.atualizado_em)) + '</div></div>';
+                    }
+                    if (workerWeb) {
+                        var webOk = workerWeb.ok !== false;
+                        var webStatus = webOk ? 'ok' : 'erro';
+                        var webCor = webOk ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800';
+                        html += '<div class="mt-2 text-xs text-slate-700"><strong>Webhook Chatwoot</strong> <span class="inline-flex rounded-full px-2 py-0.5 font-bold ' + webCor + '">' + repEsc(webStatus) + '</span>';
+                        html += '<div class="text-slate-600 mt-0.5">' + repEsc(workerWeb.evento || '—') + (workerWeb.tipo ? ' (' + repEsc(workerWeb.tipo) + ')' : '') + ' · ' + repEsc(saudeAutomacoesData(workerWeb.em)) + (workerWeb.erro ? ' · ' + repEsc(workerWeb.erro) : '') + '</div></div>';
+                    }
+                    html += '</div>';
+                }
 
                 html += '<div class="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">Últimas execuções</div>';
                 if (!execucoes.length) {
@@ -4542,8 +4573,8 @@
 
         function repMostrarCargaPadrao(data) {
             document.getElementById('dbPadraoCarga').textContent = data
-                ? 'Última carga completa: ' + new Date(data).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) + ' (Sergipe)'
-                : 'Aguardando a primeira carga completa.';
+                ? 'Dados atualizados em: ' + new Date(data).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) + ' (Sergipe)'
+                : 'Aguardando a primeira atualização.';
         }
 
         function repAtualizarPronta() {

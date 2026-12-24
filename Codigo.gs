@@ -2306,14 +2306,38 @@ function execucaoLimparAlerta_(tipo) {
 // Reúne o estado atual para a tela de saúde (uso restrito a Editor/Proprietário).
 function execucaoSaude_() {
   var props = PropertiesService.getScriptProperties();
-  var saida = { encontrado: true, agora: new Date().toISOString(), publicacao: null, execucoes: [], estado: {}, erros: [] };
+  var saida = { encontrado: true, agora: new Date().toISOString(), publicacao: null, execucoes: [], estado: {}, worker: {}, erros: [] };
 
   try {
     if (typeof padraoApi_ === "function") {
-      var pub = padraoApi_("cisu_padrao_publicacao?id=eq.1&select=carga,concluida_em");
+      var pub = null;
+      try {
+        pub = padraoApi_("cisu_padrao_publicacao?id=eq.1&select=carga,concluida_em,atualizada_em");
+      } catch (errPub) {
+        var statusPub = errPub && errPub.httpStatus ? Number(errPub.httpStatus) : 0;
+        if (statusPub !== 400) throw errPub;
+        pub = padraoApi_("cisu_padrao_publicacao?id=eq.1&select=carga,concluida_em");
+      }
       saida.publicacao = (pub && pub.length) ? pub[0] : null;
+      if (saida.publicacao && !saida.publicacao.atualizada_em) {
+        saida.publicacao.atualizada_em = saida.publicacao.concluida_em || null;
+      }
       var execs = padraoApi_("cisu_execucoes?select=id,tipo,status,inicio,fim,duracao_ms,mensagem,criado_em&order=criado_em.desc&limit=30");
       saida.execucoes = Array.isArray(execs) ? execs : [];
+      try {
+        var estadosWorker = padraoApi_("cisu_worker_estado?select=chave,valor,atualizado_em&order=chave.asc");
+        saida.worker = {};
+        (estadosWorker || []).forEach(function (linha) {
+          if (!linha || !linha.chave) return;
+          saida.worker[linha.chave] = { valor: linha.valor || {}, atualizado_em: linha.atualizado_em || null };
+        });
+      } catch (errWorker) {
+        // Antes de rodar o SQL da Fase 3 a tabela ainda não existe; não é erro da tela.
+        var statusWorker = errWorker && errWorker.httpStatus ? Number(errWorker.httpStatus) : 0;
+        if (statusWorker !== 400 && statusWorker !== 404) {
+          saida.erros.push("Não foi possível ler o estado do worker: " + (errWorker && errWorker.message ? errWorker.message : errWorker));
+        }
+      }
     } else {
       saida.erros.push("Integração com o Supabase não está disponível neste projeto.");
     }

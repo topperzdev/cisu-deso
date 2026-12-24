@@ -1,0 +1,837 @@
+'use strict';
+
+// Núcleo da Fase 3: sincronização incremental, reconciliação completa e
+// processamento dos eventos do webhook. A carga publicada no Supabase é
+// atualizada no lugar; a varredura completa do Chatwoot vira apenas
+// reconciliação periódica.
+
+const { relRegistro, relProjetar, relExtrairMensagem, PADRAO_COLUNAS_CHATWOOT } = require('./projection');
+const { extrairConversaDetalhe, inteiroPositivo } = require('./chatwoot');
+
+function revisaoDe(conv) {
+  if (!conv || !conv.updated_at) return '';
+  return String(conv.updated_at) + '/' + String(conv.last_activity_at || '');
+}
+
+function epochSegundos(valor) {
+  if (valor === null || valor === undefined || valor === '') return 0;
+  if (typeof valor === 'number') {
+    if (!Number.isFinite(valor) || valor <= 0) return 0;
+    return Math.floor(valor > 1e12 ? valor / 1000 : valor);
+  }
+  const s = String(valor).trim();
+  if (/^\d+(\.\d+)?$/.test(s)) {
+    const n = Number(s);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return Math.floor(n > 1e12 ? n / 1000 : n);
+  }
+  const ms = Date.parse(s);
+  return Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1000) : 0;
+}
+
+function temMarcadorCabecalho(msg) {
+  return /(^|\n)\s*>\s*(Titulo|Unidade)\s*:/i.test(String((msg && msg.content) || ''));
+}
+
+function mensagensValidas(lista) {
+  return (lista || []).filter(function (m) {
+    return m && typeof m === 'object' && m.id !== null && m.id !== undefined && String(m.id) !== '';
+  });
+}
+
+function menorIdNumerico(lista) {
+  let menor = Infinity;
+  (lista || []).forEach(function (m) {
+    const n = inteiroPositivo(m && m.id);
+    if (n && n < menor) menor = n;
+  });
+  return Number.isFinite(menor) ? menor : 0;
+}
+
+function maiorIdNumerico(lista) {
+  let maior = 0;
+  (lista || []).forEach(function (m) {
+    const n = inteiroPositivo(m && m.id);
+    if (n > maior) maior = n;
+  });
+  return maior;
+}
+
+function criarSincronizador(deps) {
+  const config = deps.config || {};
+  const chatwoot = deps.chatwoot;
+  const store = deps.store;
+  const logger = deps.logger || console;
+  const now = typeof deps.now === 'function' ? deps.now : function () { return Date.now(); };
+  if (!chatwoot) throw new Error('Sincronizador sem cliente Chatwoot.');
+  if (!store) throw new Error('Sincronizador sem store Supabase.');
+
+  const maxPaginas = Number(config.maxPaginas) > 0 ? Number(config.maxPaginas) : 5000;
+  const maxMessagePages = Number(config.maxMessagePages) > 0 ? Number(config.maxMessagePages) : 500;
+  const maxHeaderPages = Number(config.maxHeaderPages) > 0 ? Number(config.maxHeaderPages) : 50;
+  const overlap = Number(config.incrementalOverlapSeconds) >= 0 ? Number(config.incrementalOverlapSeconds) : 120;
+  const budgetPadrao = Number(config.syncBudgetMs) > 0 ? Number(config.syncBudgetMs) : 45000;
+  const budgetReconcile = Number(config.reconcileBudgetMs) > 0 ? Number(config.reconcileBudgetMs) : 240000;
+
+  function log(nivel, mensagem) {
+    try {
+      const fn = logger && typeof logger[nivel] === 'function' ? logger[nivel] : null;
+      if (fn) fn.call(logger, mensagem);
+    } catch (e) { /* log opcional */ }
+  }
+
+  function agoraIso() {
+    return new Date(now()).toISOString();
+  }
+
+  async function registrarSeguro(tipo, status, inicioMs, mensagem, detalhe) {
+    if (!store || typeof store.registrarExecucao !== 'function') return;
+    try {
+      await store.registrarExecucao(tipo, status, inicioMs, mensagem, detalhe || {});
+    } catch (err) {
+      log('warn', 'Worker CISU: falha ao registrar execução ' + tipo + ': ' + (err && err.message ? err.message : String(err)));
+    }
+  }
+
+  async function tocarSeguro(iso) {
+    if (!store || typeof store.tocarPublicacao !== 'function') return;
+    try {
+      await store.tocarPublicacao(iso);
+    } catch (err) {
+      log('warn', 'Worker CISU: falha ao atualizar atualizada_em: ' + (err && err.message ? err.message : String(err)));
+    }
+  }
+
+  async function cargaPublicada(opcoes) {
+    if (opcoes && opcoes.carga) return String(opcoes.carga);
+    if (opcoes && opcoes.publicacao && opcoes.publicacao.carga) return String(opcoes.publicacao.carga);
+    const pub = await store.obterPublicacao();
+    if (!pub || !pub.carga) throw new Error('A carga inicial do Chatwoot ainda não foi publicada no Supabase.');
+    return String(pub.carga);
+  }
+
+  async function buscarNovasMensagens(carga, conversaId, ultimoId, colecao, idsSalvos) {
+    let total = 0;
+    let after = ultimoId;
+    for (let pagina = 0; pagina < maxMessagePages; pagina++) {
+      const mensagens = await chatwoot.listarMensagens(conversaId, { after: after });
+      if (!mensagens.length) break;
+      const validas = mensagensValidas(mensagens);
+      if (!validas.length) break;
+      await store.salvarMensagens(carga, conversaId, mensagens);
+      validas.forEach(function (m) {
+        idsSalvos.add(String(m.id));
+        if (temMarcadorCabecalho(m)) colecao.push(m);
+      });
+      total += validas.length;
+      const maior = maiorIdNumerico(validas);
+      if (mensagens.length < 100 || !maior || maior <= after) break;
+      after = maior;
+    }
+    return { total: total, completo: false };
+  }
+
+  async function buscarHistoricoCompleto(carga, conversaId, colecao, idsSalvos) {
+    let total = 0;
+    let antes = null;
+    let completo = false;
+    for (let pagina = 0; pagina < maxMessagePages; pagina++) {
+      const opcoes = antes ? { before: antes } : {};
+      const mensagens = await chatwoot.listarMensagens(conversaId, opcoes);
+      if (!mensagens.length) { completo = true; break; }
+      const validas = mensagensValidas(mensagens);
+      if (!validas.length) { completo = true; break; }
+      await store.salvarMensagens(carga, conversaId, mensagens);
+      validas.forEach(function (m) {
+        idsSalvos.add(String(m.id));
+        if (temMarcadorCabecalho(m)) colecao.push(m);
+      });
+      total += validas.length;
+      const menor = menorIdNumerico(validas);
+      if (mensagens.length < 20) { completo = true; break; }
+      if (!menor || (antes !== null && menor >= antes)) { completo = true; break; }
+      antes = menor;
+    }
+    return { total: total, completo: completo };
+  }
+
+  async function varrerCabecalho(conversaId, candidatosIniciais) {
+    const candidatos = (candidatosIniciais || []).slice();
+    const vistos = new Set();
+    candidatos.forEach(function (m) { if (m && m.id != null) vistos.add(String(m.id)); });
+    let antes = null;
+    for (let pagina = 0; pagina < maxHeaderPages; pagina++) {
+      const opcoes = antes ? { before: antes } : {};
+      const mensagens = await chatwoot.listarMensagens(conversaId, opcoes);
+      if (!mensagens || !mensagens.length) break;
+      const validas = mensagensValidas(mensagens);
+      validas.forEach(function (m) {
+        const chave = String(m.id);
+        if (vistos.has(chave)) return;
+        vistos.add(chave);
+        if (temMarcadorCabecalho(m)) candidatos.push(m);
+      });
+      const menor = menorIdNumerico(validas);
+      if (mensagens.length < 20) break;
+      if (!menor || (antes !== null && menor >= antes)) break;
+      antes = menor;
+    }
+    return candidatos;
+  }
+
+  async function obterCabecalho(conversaId, linha, colecao, opcoes, colecaoCompleta) {
+    if (!opcoes.recalcularCabecalho && linha && linha.cabecalho &&
+        (linha.cabecalho.titulo || linha.cabecalho.resumo)) {
+      return { titulo: linha.cabecalho.titulo || '', resumo: linha.cabecalho.resumo || '' };
+    }
+    let candidatos = (colecao || []).filter(temMarcadorCabecalho);
+    let info = relExtrairMensagem(candidatos);
+    // Quando o histórico completo já foi baixado, não há mensagens mais antigas
+    // para procurar. Se ainda falta título ou resumo, varre as páginas antigas.
+    if (!colecaoCompleta && !(info.titulo && info.resumo)) {
+      candidatos = await varrerCabecalho(conversaId, candidatos);
+      info = relExtrairMensagem(candidatos);
+    }
+    return { titulo: info.titulo || '', resumo: info.resumo || '' };
+  }
+
+  async function sincronizarConversa(id, opcoes) {
+    const opt = opcoes || {};
+    const conversaId = inteiroPositivo(id);
+    if (!conversaId) throw new Error('ID do chamado inválido: ' + String(id));
+    const carga = await cargaPublicada(opt);
+
+    const anteriores = await Promise.all([
+      store.obterLinha(carga, conversaId),
+      store.obterConversaSalva(carga, conversaId)
+    ]);
+    const linha = anteriores[0];
+    const salva = anteriores[1];
+    const podePular = !opt.forcarMensagens && !opt.mensagemExtra && !opt.recalcularCabecalho;
+
+    if (podePular && linha && salva && opt.resumo) {
+      const revResumo = revisaoDe(opt.resumo);
+      if (revResumo && revResumo === linha.revisao) {
+        return { id: conversaId, atualizado: false, ignorado: true, novasMensagens: 0, revisao: revResumo, motivo: opt.motivo || '' };
+      }
+    }
+
+    let detalhe = opt.detalhe || null;
+    if (!detalhe) detalhe = await chatwoot.obterConversa(conversaId);
+    const detalheConv = extrairConversaDetalhe(detalhe);
+    if (!detalheConv) throw new Error('Detalhe inválido do chamado ' + conversaId + '.');
+    const conv = Object.assign({}, opt.resumo || {}, detalheConv);
+    conv.id = conversaId;
+    const revisao = revisaoDe(conv) || '';
+
+    if (podePular && linha && salva && revisao && revisao === linha.revisao) {
+      return { id: conversaId, atualizado: false, ignorado: true, novasMensagens: 0, revisao: revisao, motivo: opt.motivo || '' };
+    }
+
+    await store.salvarConversa(carga, conv);
+
+    const colecao = [];
+    const idsSalvos = new Set();
+    let novasMensagens = 0;
+    let historicoCompleto = false;
+    const ultimoId = typeof store.ultimaMensagemId === 'function'
+      ? await store.ultimaMensagemId(carga, conversaId)
+      : 0;
+
+    if (ultimoId > 0) {
+      const r = await buscarNovasMensagens(carga, conversaId, ultimoId, colecao, idsSalvos);
+      novasMensagens += r.total;
+    } else {
+      const r = await buscarHistoricoCompleto(carga, conversaId, colecao, idsSalvos);
+      novasMensagens += r.total;
+      historicoCompleto = r.completo;
+    }
+
+    if (opt.mensagemExtra && typeof opt.mensagemExtra === 'object') {
+      const extra = opt.mensagemExtra;
+      const chave = extra.id !== null && extra.id !== undefined && String(extra.id) !== '' ? String(extra.id) : '';
+      if (chave && !idsSalvos.has(chave)) {
+        await store.salvarMensagens(carga, conversaId, [extra]);
+        idsSalvos.add(chave);
+        novasMensagens += 1;
+        if (temMarcadorCabecalho(extra)) colecao.push(extra);
+      }
+    }
+
+    const cabecalho = await obterCabecalho(conversaId, linha, colecao, opt, historicoCompleto);
+    const temCabecalho = !!(cabecalho.titulo || cabecalho.resumo);
+    const registro = relRegistro(conv, temCabecalho ? cabecalho : undefined);
+    let dados = {};
+    if (registro.data_inicio && registro.data_conclusao) {
+      dados = relProjetar([registro], PADRAO_COLUNAS_CHATWOOT)[0];
+    }
+
+    const linhaNova = {
+      carga: carga,
+      chamado: conversaId,
+      dados: dados,
+      revisao: revisao,
+      cabecalho: temCabecalho ? cabecalho : null,
+      lido_em: agoraIso()
+    };
+    await store.salvarLinha(linhaNova);
+    if (opt.tocar !== false) await tocarSeguro(linhaNova.lido_em);
+
+    return {
+      id: conversaId,
+      atualizado: true,
+      ignorado: false,
+      novasMensagens: novasMensagens,
+      revisao: revisao,
+      motivo: opt.motivo || ''
+    };
+  }
+
+  async function sincronizarContato(id, opcoes) {
+    const opt = opcoes || {};
+    const contatoId = inteiroPositivo(id);
+    if (!contatoId) throw new Error('ID do contato inválido: ' + String(id));
+    const carga = await cargaPublicada();
+    const respostas = await Promise.all([
+      chatwoot.obterContato(contatoId),
+      chatwoot.listarNotasContato(contatoId)
+    ]);
+    const contato = Object.assign({}, respostas[0] || {});
+    contato.id = contatoId;
+    const notas = Array.isArray(respostas[1]) ? respostas[1] : [];
+    await store.salvarContato(carga, contato);
+    await store.salvarNotasContato(carga, contatoId, notas);
+    const iso = agoraIso();
+    if (opt.tocar !== false) await tocarSeguro(iso);
+    return { id: contatoId, atualizado: true, ignorado: false, notas: notas.length };
+  }
+
+  async function executarIncremental(opcoes) {
+    const opt = opcoes || {};
+    const inicio = now();
+    const budgetMs = Number(opt.budgetMs) > 0 ? Number(opt.budgetMs) : budgetPadrao;
+
+    let pub;
+    let estado;
+    try {
+      pub = await store.obterPublicacao();
+      if (!pub || !pub.carga) throw new Error('A carga inicial do Chatwoot ainda não foi publicada no Supabase.');
+      estado = await store.lerEstado('incremental');
+    } catch (err) {
+      await registrarSeguro('sync_incremental', 'erro', inicio, err && err.message ? err.message : String(err), {});
+      throw err;
+    }
+    const carga = String(pub.carga);
+    const cursorSalvo = Number(estado && estado.cursor);
+    const cursor = Number.isFinite(cursorSalvo) && cursorSalvo > 0
+      ? Math.floor(cursorSalvo)
+      : epochSegundos(pub.atualizada_em || pub.concluida_em);
+    const limite = cursor > 0 ? cursor - overlap : 0;
+
+    let pagina = 1;
+    let paginas = 0;
+    let totalAvaliados = 0;
+    let atualizados = 0;
+    let ignorados = 0;
+    let erros = 0;
+    let alterou = false;
+    let maiorVisto = 0;
+    let menorFalha = Infinity;
+    let falhaSemCursor = false;
+    let parouCedo = false;
+    let tempoEsgotado = false;
+    let limitePaginas = false;
+    let erroLista = null;
+    let fimLista = false;
+    const falhas = [];
+
+    try {
+      while (!parouCedo && !tempoEsgotado && !erroLista && !limitePaginas) {
+        if (pagina > maxPaginas) { limitePaginas = true; break; }
+        if (now() - inicio >= budgetMs) { tempoEsgotado = true; break; }
+
+        let lista;
+        try {
+          lista = await chatwoot.listarConversas(pagina);
+        } catch (err) {
+          erroLista = err;
+          erros++;
+          const msg = 'listagem página ' + pagina + ': ' + (err && err.message ? err.message : String(err));
+          falhas.push({ id: null, mensagem: msg });
+          break;
+        }
+        paginas++;
+        if (!lista.length) { fimLista = true; break; }
+
+        const bloco = [];
+        let achouAbaixo = false;
+        for (const convResumo of lista) {
+          const idConv = inteiroPositivo(convResumo && convResumo.id);
+          if (!idConv) {
+            erros++;
+            falhaSemCursor = true;
+            falhas.push({ id: null, mensagem: 'Conversa sem ID válido na página ' + pagina });
+            continue;
+          }
+          const ultimaAtividade = epochSegundos(convResumo.last_activity_at);
+          if (limite > 0 && ultimaAtividade > 0 && ultimaAtividade < limite) {
+            achouAbaixo = true;
+            break;
+          }
+          bloco.push({ conv: convResumo, id: idConv, ultimaAtividade: ultimaAtividade });
+        }
+
+        let linhas = new Map();
+        if (bloco.length) {
+          try {
+            linhas = await store.listarLinhas(carga, bloco.map(function (x) { return x.id; }));
+          } catch (err) {
+            erroLista = err;
+            erros++;
+            const msg = 'linhas da página ' + pagina + ': ' + (err && err.message ? err.message : String(err));
+            falhas.push({ id: null, mensagem: msg });
+            break;
+          }
+        }
+
+        for (const item of bloco) {
+          if (now() - inicio >= budgetMs) { tempoEsgotado = true; break; }
+          totalAvaliados++;
+          const rev = revisaoDe(item.conv);
+          const anterior = linhas instanceof Map ? linhas.get(String(item.id)) : null;
+          if (anterior && rev && anterior.revisao === rev) {
+            ignorados++;
+            if (item.ultimaAtividade > maiorVisto) maiorVisto = item.ultimaAtividade;
+            continue;
+          }
+          try {
+            const res = await sincronizarConversa(item.id, {
+              carga: carga, resumo: item.conv, motivo: 'incremental', tocar: false
+            });
+            if (res && res.atualizado) { atualizados++; alterou = true; } else { ignorados++; }
+            if (item.ultimaAtividade > maiorVisto) maiorVisto = item.ultimaAtividade;
+          } catch (err) {
+            erros++;
+            const msg = err && err.message ? err.message : String(err);
+            falhas.push({ id: item.id, mensagem: msg, ultima_atividade: item.ultimaAtividade || null });
+            if (item.ultimaAtividade > 0) {
+              if (item.ultimaAtividade < menorFalha) menorFalha = item.ultimaAtividade;
+            } else {
+              falhaSemCursor = true;
+            }
+            log('warn', 'Worker CISU: incremental falhou no chamado ' + item.id + ': ' + msg);
+          }
+        }
+
+        if (achouAbaixo) { parouCedo = true; break; }
+        pagina++;
+      }
+    } catch (err) {
+      await registrarSeguro('sync_incremental', 'erro', inicio, err && err.message ? err.message : String(err), { carga: carga });
+      throw err;
+    }
+
+    const varreduraCompleta = !tempoEsgotado && !erroLista && !limitePaginas;
+    let novoCursor = cursor;
+    if (varreduraCompleta && !falhaSemCursor) {
+      let alvo = Math.max(cursor, maiorVisto || 0);
+      if (Number.isFinite(menorFalha)) alvo = Math.min(alvo, menorFalha + overlap);
+      novoCursor = Math.max(cursor, Math.floor(alvo));
+    }
+
+    let motivo = 'fim_lista';
+    if (tempoEsgotado) motivo = 'orcamento';
+    else if (erroLista) motivo = 'erro_listagem';
+    else if (limitePaginas) motivo = 'limite_paginas';
+    else if (parouCedo) motivo = 'limite_cursor';
+    else if (fimLista) motivo = 'fim_lista';
+
+    let status = 'ok';
+    if (erroLista || limitePaginas) {
+      status = (atualizados + ignorados) > 0 ? 'parcial' : 'erro';
+    } else if (tempoEsgotado) {
+      status = 'parcial';
+    } else if (erros > 0) {
+      status = (atualizados + ignorados) > 0 ? 'parcial' : 'erro';
+    }
+
+    const agora = agoraIso();
+    const resultado = {
+      ok: status !== 'erro',
+      status: status,
+      carga: carga,
+      cursor_anterior: cursor,
+      cursor: novoCursor,
+      limite: limite,
+      paginas: paginas,
+      processados: totalAvaliados,
+      atualizados: atualizados,
+      ignorados: ignorados,
+      erros: erros,
+      completo: varreduraCompleta,
+      motivo: motivo,
+      falhas: falhas.slice(0, 20),
+      duracao_ms: Math.max(0, now() - inicio)
+    };
+
+    try {
+      await store.gravarEstado('incremental', {
+        cursor: novoCursor,
+        atualizado_em: agora,
+        ultima_execucao: {
+          em: agora,
+          status: status,
+          paginas: paginas,
+          processados: totalAvaliados,
+          atualizados: atualizados,
+          ignorados: ignorados,
+          erros: erros,
+          completo: varreduraCompleta,
+          motivo: motivo
+        }
+      });
+    } catch (err) {
+      await registrarSeguro('sync_incremental', 'erro', inicio, 'Falha ao gravar estado: ' + (err && err.message ? err.message : String(err)), { carga: carga });
+      throw err;
+    }
+
+    if (alterou) await tocarSeguro(agora);
+
+    const mensagem = 'Incremental: ' + totalAvaliados + ' conversa(s) avaliada(s), ' +
+      atualizados + ' atualizada(s), ' + ignorados + ' ignorada(s), ' + erros + ' erro(s).' +
+      (status === 'parcial' ? ' Execução parcial (' + motivo + '); o cursor não avançou.' : '');
+    if (totalAvaliados > 0 || erros > 0) {
+      await registrarSeguro('sync_incremental', status, inicio, mensagem, {
+        carga: carga,
+        paginas: paginas,
+        processados: totalAvaliados,
+        atualizados: atualizados,
+        ignorados: ignorados,
+        erros: erros,
+        cursor_anterior: cursor,
+        cursor: novoCursor,
+        completo: varreduraCompleta,
+        motivo: motivo,
+        falhas: falhas.slice(0, 10)
+      });
+    }
+    resultado.mensagem = mensagem;
+    return resultado;
+  }
+
+  async function executarReconciliacao(opcoes) {
+    const opt = opcoes || {};
+    const inicio = now();
+    const budgetMs = Number(opt.budgetMs) > 0 ? Number(opt.budgetMs) : budgetReconcile;
+
+    let pub;
+    let estadoAnterior;
+    try {
+      pub = await store.obterPublicacao();
+      if (!pub || !pub.carga) throw new Error('A carga inicial do Chatwoot ainda não foi publicada no Supabase.');
+      estadoAnterior = await store.lerEstado('reconciliacao');
+    } catch (err) {
+      await registrarSeguro('reconciliacao_chatwoot', 'erro', inicio, err && err.message ? err.message : String(err), {});
+      throw err;
+    }
+    const carga = String(pub.carga);
+
+    let pagina = 1;
+    let paginas = 0;
+    let totalAvaliados = 0;
+    let atualizados = 0;
+    let ignorados = 0;
+    let erros = 0;
+    let removidos = 0;
+    let alterou = false;
+    let tempoEsgotado = false;
+    let limitePaginas = false;
+    let erroLista = null;
+    const falhas = [];
+    const idsVistos = new Set();
+
+    try {
+      while (!tempoEsgotado && !erroLista && !limitePaginas) {
+        if (pagina > maxPaginas) { limitePaginas = true; break; }
+        if (now() - inicio >= budgetMs) { tempoEsgotado = true; break; }
+
+        let lista;
+        try {
+          lista = await chatwoot.listarConversas(pagina);
+        } catch (err) {
+          erroLista = err;
+          erros++;
+          falhas.push({ id: null, mensagem: 'listagem página ' + pagina + ': ' + (err && err.message ? err.message : String(err)) });
+          break;
+        }
+        paginas++;
+        if (!lista.length) break;
+
+        const bloco = [];
+        for (const convResumo of lista) {
+          const idConv = inteiroPositivo(convResumo && convResumo.id);
+          if (!idConv) {
+            erros++;
+            falhas.push({ id: null, mensagem: 'Conversa sem ID válido na página ' + pagina });
+            continue;
+          }
+          idsVistos.add(String(idConv));
+          bloco.push({ conv: convResumo, id: idConv });
+        }
+
+        let linhas = new Map();
+        if (bloco.length) {
+          try {
+            linhas = await store.listarLinhas(carga, bloco.map(function (x) { return x.id; }));
+          } catch (err) {
+            erroLista = err;
+            erros++;
+            falhas.push({ id: null, mensagem: 'linhas da página ' + pagina + ': ' + (err && err.message ? err.message : String(err)) });
+            break;
+          }
+        }
+
+        for (const item of bloco) {
+          if (now() - inicio >= budgetMs) { tempoEsgotado = true; break; }
+          totalAvaliados++;
+          const rev = revisaoDe(item.conv);
+          const anterior = linhas instanceof Map ? linhas.get(String(item.id)) : null;
+          if (anterior && rev && anterior.revisao === rev) { ignorados++; continue; }
+          try {
+            const res = await sincronizarConversa(item.id, {
+              carga: carga, resumo: item.conv, motivo: 'reconciliacao', tocar: false
+            });
+            if (res && res.atualizado) { atualizados++; alterou = true; } else { ignorados++; }
+          } catch (err) {
+            erros++;
+            const msg = err && err.message ? err.message : String(err);
+            falhas.push({ id: item.id, mensagem: msg });
+            log('warn', 'Worker CISU: reconciliação falhou no chamado ' + item.id + ': ' + msg);
+          }
+        }
+        pagina++;
+      }
+    } catch (err) {
+      await registrarSeguro('reconciliacao_chatwoot', 'erro', inicio, err && err.message ? err.message : String(err), { carga: carga });
+      throw err;
+    }
+
+    const varreduraCompleta = !tempoEsgotado && !erroLista && !limitePaginas;
+    if (varreduraCompleta && erros === 0 && typeof store.listarChamados === 'function' && typeof store.removerConversas === 'function') {
+      try {
+        const chamados = await store.listarChamados(carga);
+        const remover = (chamados || []).filter(function (ch) { return !idsVistos.has(String(ch)); });
+        if (remover.length) {
+          const r = await store.removerConversas(carga, remover);
+          removidos = (r && Number(r.removidos)) || remover.length;
+          alterou = true;
+        }
+      } catch (err) {
+        erros++;
+        falhas.push({ id: null, mensagem: 'remoção de conversas ausentes: ' + (err && err.message ? err.message : String(err)) });
+      }
+    }
+
+    let motivo = 'fim_lista';
+    if (tempoEsgotado) motivo = 'orcamento';
+    else if (erroLista) motivo = 'erro_listagem';
+    else if (limitePaginas) motivo = 'limite_paginas';
+
+    let status = 'ok';
+    if (erroLista || limitePaginas) {
+      status = (atualizados + ignorados) > 0 ? 'parcial' : 'erro';
+    } else if (tempoEsgotado) {
+      status = 'parcial';
+    } else if (erros > 0) {
+      status = (atualizados + ignorados) > 0 ? 'parcial' : 'erro';
+    }
+
+    const agora = agoraIso();
+    const resultado = {
+      ok: status !== 'erro',
+      status: status,
+      carga: carga,
+      paginas: paginas,
+      total: totalAvaliados,
+      processados: totalAvaliados,
+      atualizados: atualizados,
+      ignorados: ignorados,
+      erros: erros,
+      removidos: removidos,
+      completo: varreduraCompleta && erros === 0,
+      motivo: motivo,
+      falhas: falhas.slice(0, 20),
+      duracao_ms: Math.max(0, now() - inicio)
+    };
+
+    try {
+      await store.gravarEstado('reconciliacao', {
+        ultima_em: agora,
+        atualizado_em: agora,
+        carga: carga,
+        paginas: paginas,
+        total: totalAvaliados,
+        atualizados: atualizados,
+        ignorados: ignorados,
+        erros: erros,
+        removidos: removidos,
+        completo: resultado.completo,
+        motivo: motivo,
+        status: status
+      });
+    } catch (err) {
+      await registrarSeguro('reconciliacao_chatwoot', 'erro', inicio, 'Falha ao gravar estado: ' + (err && err.message ? err.message : String(err)), { carga: carga });
+      throw err;
+    }
+
+    if (alterou) await tocarSeguro(agora);
+
+    const mensagem = 'Reconciliação: ' + totalAvaliados + ' conversa(s) verificada(s), ' +
+      atualizados + ' atualizada(s), ' + removidos + ' removida(s), ' + erros + ' erro(s).' +
+      (!varreduraCompleta ? ' Execução parcial (' + motivo + ').' : '');
+    await registrarSeguro('reconciliacao_chatwoot', status, inicio, mensagem, {
+      carga: carga,
+      paginas: paginas,
+      processados: totalAvaliados,
+      atualizados: atualizados,
+      ignorados: ignorados,
+      erros: erros,
+      removidos: removidos,
+      completo: resultado.completo,
+      motivo: motivo,
+      falhas: falhas.slice(0, 10)
+    });
+    resultado.mensagem = mensagem;
+    return resultado;
+  }
+
+  function conversaDoPayload(info, payload) {
+    if (payload && payload.conversation && typeof payload.conversation === 'object' && !Array.isArray(payload.conversation)) {
+      return payload.conversation;
+    }
+    if (info.tipo === 'conversa') {
+      const envolto = payload && payload.payload && typeof payload.payload === 'object' ? payload.payload : null;
+      if (envolto && envolto.conversation && typeof envolto.conversation === 'object') return envolto.conversation;
+      if (envolto && (envolto.id != null || envolto.custom_attributes)) return envolto;
+      if (payload && (payload.custom_attributes || payload.status || payload.updated_at || payload.last_activity_at)) return payload;
+    }
+    return null;
+  }
+
+  function mensagemDoPayload(payload) {
+    if (!payload || typeof payload !== 'object') return null;
+    const base = payload.message && typeof payload.message === 'object' && payload.id == null ? payload.message : payload;
+    const copia = Object.assign({}, base);
+    delete copia.event;
+    delete copia.conversation;
+    delete copia.account;
+    if (copia.id === null || copia.id === undefined || String(copia.id) === '') return null;
+    return copia;
+  }
+
+  function resumoResultado(resultado) {
+    if (!resultado || typeof resultado !== 'object') return {};
+    return {
+      id: resultado.id || null,
+      atualizado: !!resultado.atualizado,
+      ignorado: !!resultado.ignorado,
+      novas_mensagens: Number(resultado.novasMensagens) || 0,
+      notas: resultado.notas === undefined ? undefined : Number(resultado.notas) || 0,
+      revisao: resultado.revisao || ''
+    };
+  }
+
+  async function atualizarEstadoWebhook(registro) {
+    try {
+      await store.gravarEstado('webhook', registro);
+    } catch (err) {
+      log('warn', 'Worker CISU: falha ao gravar estado do webhook: ' + (err && err.message ? err.message : String(err)));
+    }
+  }
+
+  async function processarEvento(extraido, payload) {
+    const info = extraido || {};
+    if (!info.relevante) {
+      return { ignorado: true, evento: info.evento || '', motivo: info.motivo || 'evento_ignorado' };
+    }
+    const inicio = now();
+    const evento = info.evento || '';
+    try {
+      let resultado;
+      if (info.tipo === 'contato') {
+        resultado = await sincronizarContato(info.contatoId, { tocar: false });
+      } else if (info.tipo === 'conversa' || info.tipo === 'mensagem') {
+        const mensagemDeEvento = info.tipo === 'mensagem';
+        const opcoes = {
+          motivo: 'webhook',
+          resumo: conversaDoPayload(info, payload),
+          forcarMensagens: mensagemDeEvento && (evento === 'message_created' || evento === 'message_updated'),
+          mensagemExtra: evento === 'message_updated' ? mensagemDoPayload(payload) : null,
+          recalcularCabecalho: evento === 'message_updated',
+          tocar: false
+        };
+        resultado = await sincronizarConversa(info.conversaId, opcoes);
+      } else {
+        throw new Error('Tipo de evento desconhecido: ' + String(info.tipo));
+      }
+      const agora = agoraIso();
+      if (resultado && resultado.atualizado) await tocarSeguro(agora);
+      await atualizarEstadoWebhook({
+        ok: true,
+        evento: evento,
+        tipo: info.tipo,
+        em: agora,
+        conversa_id: info.conversaId || null,
+        contato_id: info.contatoId || null,
+        mensagem_id: info.mensagemId || null,
+        resultado: resumoResultado(resultado)
+      });
+      return {
+        evento: evento,
+        tipo: info.tipo,
+        conversaId: info.conversaId || null,
+        contatoId: info.contatoId || null,
+        mensagemId: info.mensagemId || null,
+        resultado: resultado
+      };
+    } catch (err) {
+      const msg = err && err.message ? err.message : String(err);
+      const agora = agoraIso();
+      await atualizarEstadoWebhook({
+        ok: false,
+        evento: evento,
+        tipo: info.tipo,
+        em: agora,
+        conversa_id: info.conversaId || null,
+        contato_id: info.contatoId || null,
+        mensagem_id: info.mensagemId || null,
+        erro: msg
+      });
+      await registrarSeguro('webhook_chatwoot', 'erro', inicio, msg, {
+        evento: evento,
+        tipo: info.tipo,
+        conversa_id: info.conversaId || null,
+        contato_id: info.contatoId || null,
+        mensagem_id: info.mensagemId || null
+      });
+      log('warn', 'Worker CISU: webhook ' + evento + ' falhou: ' + msg);
+      throw err;
+    }
+  }
+
+  return {
+    revisaoDe: revisaoDe,
+    sincronizarConversa: sincronizarConversa,
+    sincronizarContato: sincronizarContato,
+    executarIncremental: executarIncremental,
+    executarReconciliacao: executarReconciliacao,
+    processarEvento: processarEvento
+  };
+}
+
+module.exports = {
+  criarSincronizador: criarSincronizador,
+  revisaoDe: revisaoDe,
+  epochSegundos: epochSegundos,
+  temMarcadorCabecalho: temMarcadorCabecalho
+};

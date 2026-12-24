@@ -114,8 +114,21 @@ function cisuMensagensPublicadas_(ids) {
 }
 
 function padraoSituacao_() {
-  var linhas = padraoApi_('cisu_padrao_publicacao?id=eq.1&select=concluida_em');
-  return relOk({ atualizado_em: linhas.length ? linhas[0].concluida_em : null });
+  var linhas = null;
+  try {
+    linhas = padraoApi_('cisu_padrao_publicacao?id=eq.1&select=concluida_em,atualizada_em');
+  } catch (err) {
+    // Compatibilidade enquanto o consulta_padrao.sql atualizado não foi aplicado.
+    var status = err && err.httpStatus ? Number(err.httpStatus) : 0;
+    if (status !== 400) throw err;
+    linhas = padraoApi_('cisu_padrao_publicacao?id=eq.1&select=concluida_em');
+  }
+  if (!linhas.length) return relOk({ atualizado_em: null, carga_concluida_em: null });
+  var pub = linhas[0];
+  return relOk({
+    atualizado_em: pub.atualizada_em || pub.concluida_em || null,
+    carga_concluida_em: pub.concluida_em || null
+  });
 }
 
 var PADRAO_COLUNAS_CHATWOOT = REL_COLS_PADRAO.filter(function (col) { return col.campo !== 'pe_afetado'; });
@@ -127,11 +140,17 @@ function padraoRelatorio_(periodo) {
   }
   var total = dados.linhas.length;
   var atualizacao = Utilities.formatDate(new Date(dados.atualizado_em), 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm');
+  var observacao = 'Dados atualizados em: ' + atualizacao + ' (Sergipe)';
+  if (dados.carga_concluida_em) {
+    var cargaCompleta = Utilities.formatDate(new Date(dados.carga_concluida_em), 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm');
+    observacao += ' · Última carga completa: ' + cargaCompleta;
+  }
   return relOk({
     titulo: 'Consulta Padrão',
     blocos: [{ titulo: 'Chamados iniciados e concluídos no período', colunas: PADRAO_COLUNAS_CHATWOOT, linhas: dados.linhas, total: total }],
     meta: { total: total, periodo: relDataBR(periodo.ini) + ' a ' + relDataBR(periodo.fim),
-      atualizado_em: dados.atualizado_em, observacao: 'Última carga completa: ' + atualizacao + ' (Sergipe)' }
+      atualizado_em: dados.atualizado_em, carga_concluida_em: dados.carga_concluida_em || null,
+      observacao: observacao }
   });
 }
 
@@ -751,6 +770,20 @@ function instalarSincronizacaoConsultaPadrao() {
 // Use pelo editor para publicar uma carga nova imediatamente, sem esperar 12h.
 function forcarSincronizacaoConsultaPadrao() {
   sincronizarConsultaPadrao(true);
+}
+
+// Remove o gatilho da carga completa do Apps Script. Rode esta função no
+// editor depois que o worker da Fase 3 estiver validado, para a carga de 12h
+// não substituir por um snapshot antigo a base mantida em tempo real.
+function desinstalarSincronizacaoConsultaPadrao() {
+  var removidos = 0;
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'sincronizarConsultaPadrao') {
+      ScriptApp.deleteTrigger(t);
+      removidos++;
+    }
+  });
+  return { removidos: removidos };
 }
 
 // Conferência pelo editor. Usa o dia anterior, ou as datas opcionais nas propriedades.

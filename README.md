@@ -10,8 +10,9 @@ Site do SGO/CISU (`index.html`, publicado no GitHub Pages/Vercel) e backend em G
 - `ConsultaPadraoSupabase.gs`: carga pública do Chatwoot no Supabase, retomada, limpeza e situação.
 - `Diagnostico.gs`: funções auxiliares de diagnóstico no editor do Apps Script.
 - `consulta_padrao.sql`: tabelas, funções RPC e permissões no Supabase (executar no SQL Editor).
+- `worker/`: worker Node.js da Fase 3 (webhook do Chatwoot, sincronização incremental e reconciliação completa); instruções em `worker/README.md`.
 - `Instalar.md`: passo a passo de instalação da Consulta Padrão.
-- `tests/`: testes Node (vm) dos fluxos backend/frontend.
+- `tests/`: testes Node (vm) dos fluxos backend/frontend e do worker.
 - `scripts/check.js`: validação de encoding (UTF-8 sem BOM, LF, sem U+FFFD) e sintaxe (`node --check`, inclusive scripts inline do HTML).
 - `.github/workflows/ci.yml`: integração contínua (check + testes).
 
@@ -32,10 +33,10 @@ Padrão dos arquivos de texto: UTF-8 sem BOM, quebras LF, sem caractere de subst
 
 1. Apps Script (projeto do SGO): copiar o conteúdo de `Codigo.gs`, `Relatorios.gs`, `ConsultaPadraoSupabase.gs` e `Diagnostico.gs` (este último apenas se mudou) para os arquivos correspondentes e salvar.
 2. Implantar → Gerenciar implantações → editar a implantação existente → Nova versão (mantém a URL `/exec`).
-3. Em `Consulta Padrão`, após alterar o SQL, executar `consulta_padrao.sql` no SQL Editor do Supabase e rodar `instalarSincronizacaoConsultaPadrao` (ou `forcarSincronizacaoConsultaPadrao`) uma vez no editor do Apps Script; o gatilho de 5 minutos é reinstalado.
+3. Em `Consulta Padrão`, após alterar o SQL, executar `consulta_padrao.sql` no SQL Editor do Supabase. No modelo antigo (sem worker), rodar `instalarSincronizacaoConsultaPadrao` (ou `forcarSincronizacaoConsultaPadrao`) uma vez no editor do Apps Script — o gatilho de 5 minutos é reinstalado. No modelo novo (Fase 3), publicar o `worker/` conforme `worker/README.md`, validar e executar `desinstalarSincronizacaoConsultaPadrao` no Apps Script para remover a carga completa de 12 h.
 4. `index.html`: publicar no GitHub Pages/Vercel e recarregar com Ctrl+F5.
 
-Detalhes de configuração e propriedades do script estão em `Instalar.md`.
+Detalhes de configuração e propriedades do script estão em `Instalar.md`; o worker está descrito em `worker/README.md`.
 
 ## Backup diário da planilha
 
@@ -47,10 +48,11 @@ As automações registram execuções na tabela `cisu_execucoes` do Supabase
 (criada por `consulta_padrao.sql`) por meio da função `cisu_registrar_execucao`.
 A rota `GET acao=saude` (restrita a Editores e ao Proprietário) devolve:
 
-- a carga publicada da Consulta Padrão (`cisu_padrao_publicacao`);
-- as últimas 30 execuções de cada tipo (`carga_consulta_padrao`, `backup_planilha`);
+- a carga publicada da Consulta Padrão (`cisu_padrao_publicacao`: `carga`, `concluida_em` e `atualizada_em`);
+- as últimas 30 execuções registradas (`carga_consulta_padrao`, `backup`, `sync_incremental`, `reconciliacao_chatwoot`, `webhook_chatwoot`);
 - o estado das propriedades `CISU_PADRAO_PROGRESSO`, `CISU_PADRAO_ULTIMO_ERRO`,
-  `CISU_PADRAO_LIMPEZA` e `CISU_PADRAO_OCUPADO`.
+  `CISU_PADRAO_LIMPEZA` e `CISU_PADRAO_OCUPADO`;
+- o estado do worker da Fase 3 (`cisu_worker_estado`: incremental, reconciliação e webhook).
 
 O backup diário é executado por `executarBackupDiarioComRegistro`, que registra
 sucesso ou erro e envia alerta por e-mail aos administradores em caso de falha
@@ -58,4 +60,8 @@ sucesso ou erro e envia alerta por e-mail aos administradores em caso de falha
 gatilho do backup, execute `instalarBackupDiario` no editor do Apps Script.
 
 
-Na tela **Permissões**, o card **Saúde das automações** consulta a rota `acao=saude` e mostra a última carga completa, o estado atual da carga, o backup diário e as últimas execuções registradas.
+Na tela **Permissões**, o card **Saúde das automações** consulta a rota `acao=saude` e mostra a última carga completa, “Dados atualizados em”, o estado da carga, o worker em tempo real, o backup diário e as últimas execuções registradas.
+
+## Worker em tempo real (Fase 3)
+
+O worker em `worker/` recebe o webhook do Chatwoot, sincroniza mudanças de forma incremental a cada 5 minutos e roda uma reconciliação completa a cada 12 horas para corrigir divergências e remover conversas ausentes. A base publicada (`cisu_padrao_linhas` e `cisu_chatwoot_objetos`) é atualizada no lugar, sem esperar a carga completa de 12 horas. Configuração, variáveis de ambiente, rotas, webhook e ordem de implantação estão em `worker/README.md`.
