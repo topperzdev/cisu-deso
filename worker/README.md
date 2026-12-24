@@ -96,17 +96,19 @@ curl -X POST "https://<chatwoot>/api/v1/accounts/<ACCOUNT_ID>/webhooks" \
   -H "api_access_token: <CHATWOOT_API_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
-    "url": "https://<seu-worker>/webhook/chatwoot",
-    "name": "SGO Consulta Padrao",
-    "subscriptions": [
-      "conversation_created",
-      "conversation_status_changed",
-      "conversation_updated",
-      "message_created",
-      "message_updated",
-      "contact_created",
-      "contact_updated"
-    ]
+    "webhook": {
+      "url": "https://<seu-worker>/webhook/chatwoot",
+      "name": "SGO Consulta Padrao",
+      "subscriptions": [
+        "conversation_created",
+        "conversation_status_changed",
+        "conversation_updated",
+        "message_created",
+        "message_updated",
+        "contact_created",
+        "contact_updated"
+      ]
+    }
   }'
 ```
 
