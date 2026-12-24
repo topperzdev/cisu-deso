@@ -11,7 +11,7 @@ A carga completa de 12 horas do Apps Script deixa de ser necessária depois que 
 
 ## 1. Pré-requisitos
 
-1. Aplicar o `consulta_padrao.sql` atualizado no SQL Editor do Supabase (idempotente; mantém a carga publicada). Ele adiciona `atualizada_em`, a tabela `cisu_worker_estado` e a RPC `cisu_worker_ultima_mensagem`.
+1. Aplicar o `consulta_padrao.sql` atualizado no SQL Editor do Supabase (idempotente; mantém a carga publicada). Ele adiciona `atualizada_em`, a tabela `cisu_worker_estado` e as RPCs `cisu_worker_ultima_mensagem` e `cisu_remover_conversas`, além de índices e checagens de integridade. Em uma base que já tinha a versão anterior, a atualização equivalente e idempotente está em `supabase/migrations/20261224000000_endurecer_worker.sql` (índices, checagens `NOT VALID`, grant da sequence e RPC transacional de remoção).
 2. Ter à mão:
    - URL e Account ID do Chatwoot e um token de API com acesso às conversas, mensagens e contatos;
    - URL do projeto Supabase e a chave `service_role`/secret (somente no servidor do worker);
@@ -38,6 +38,7 @@ A carga completa de 12 horas do Apps Script deixa de ser necessária depois que 
 | `SYNC_INCREMENTAL_INTERVAL_MS` | não | `300000` | Intervalo do agendador incremental (5 min) |
 | `SYNC_RECONCILE_INTERVAL_MS` | não | `43200000` | Intervalo da reconciliação (12 h) |
 | `INCREMENTAL_OVERLAP_SECONDS` | não | `120` | Sobreposição de segurança do cursor incremental |
+| `HEALTH_MAX_IDLE_MS` | não | `900000` | Idade máxima (ms) da última execução incremental para o `GET /health` considerá-la saudável (15 min; aceita de `60000` a `86400000`) |
 | `WORKER_SCHEDULER` | não | `1` | `0` desliga o agendador interno |
 | `WORKER_START_DELAY_MS` | não | `3000` | Atraso antes da primeira execução agendada |
 | `HTTP_TIMEOUT_MS` | não | `15000` | Timeout das chamadas ao Chatwoot/Supabase |
@@ -64,7 +65,7 @@ node worker/server.js
 
 | Método e rota | Autenticação | Uso |
 |---|---|---|
-| `GET /health` | nenhuma | Verificação de vida: `{ ok: true, service: "cisu-worker", agora }` |
+| `GET /health` | nenhuma | Verificação de vida e de frescor: sempre HTTP 200 quando o processo responde; campos detalhados abaixo |
 | `POST /webhook/chatwoot` (ou `/webhook`) | assinatura `X-Chatwoot-Signature` + `X-Chatwoot-Timestamp` | Recebe os eventos do Chatwoot. Corpo cru é validado antes do JSON; assinatura inválida → 401; evento ignorado → 200 |
 | `POST /sync/incremental` | `Authorization: Bearer <WORKER_ADMIN_TOKEN>` | Executa a sincronização incremental sob demanda; aceita `{"budgetMs": 45000}` ou `?budgetMs=` |
 | `POST /sync/reconcile` | token admin | Executa a reconciliação completa sob demanda |
@@ -73,6 +74,52 @@ node worker/server.js
 Eventos assinados processados: `conversation_created`, `conversation_status_changed`, `conversation_updated`, `message_created`, `message_updated`, `contact_created`, `contact_updated`. Os demais eventos do Chatwoot são ignorados sem erro.
 
 A assinatura esperada é `sha256=<HMAC-SHA256(secret, "<timestamp>.<corpo_cru>")>`, comparada em tempo constante. O worker responde 500 em falha temporária para o Chatwoot reenviar a entrega.
+
+### `GET /health` e monitoramento de frescor
+
+O `/health` responde **HTTP 200** sempre que o processo está de pé, mesmo quando a carga está atrasada ou com erro. O Render usa o status HTTP para decidir reinícios; por isso o atraso do incremental é sinalizado no corpo JSON (`saudavel: false`), e não com 5xx. Quem deve alertar é o monitor externo.
+
+Exemplo de resposta saudável:
+
+```json
+{
+  "ok": true,
+  "service": "cisu-worker",
+  "agora": "2026-12-23T15:00:00.000Z",
+  "saudavel": true,
+  "status": "ok",
+  "frescor": {
+    "limite_ms": 900000,
+    "incremental": {
+      "em": "2026-12-23T14:55:00.000Z",
+      "idade_ms": 300000,
+      "status": "ok",
+      "atrasado": false,
+      "completo": true
+    },
+    "reconciliacao": {
+      "em": "2026-12-23T12:00:00.000Z",
+      "idade_ms": 10800000,
+      "status": "ok",
+      "completo": true
+    }
+  }
+}
+```
+
+- `ok` e `service`: o processo responde (liveness); não dependem do frescor.
+- `agora`: horário do worker (ISO 8601, UTC).
+- `saudavel`: `true` somente quando existe estado incremental com data válida, a idade dessa execução é menor ou igual a `HEALTH_MAX_IDLE_MS` e o último status incremental não é `erro`. Status `parcial` recente ainda conta como saudável (a execução ocorreu).
+- `status`: `ok` (saudável), `sem_execucao` (não há estado incremental ou ele não tem data de execução válida), `erro` (último incremental terminou com `erro`), `atrasado` (última execução mais antiga que `HEALTH_MAX_IDLE_MS`) ou `desconhecido` (falha ao ler o estado incremental).
+- `frescor.limite_ms`: limite configurado em `HEALTH_MAX_IDLE_MS` (padrão 15 min).
+- `frescor.incremental`: `em` (data mais recente entre `ultima_execucao.em` e `atualizado_em`), `idade_ms`, `status` do último incremental, `atrasado` e `completo`. É `null` quando não há estado incremental.
+- `frescor.reconciliacao`: `em` (data mais recente entre `ultima_em` e `atualizado_em`), `idade_ms`, `status` e `completo` da última reconciliação; é apenas informativo e não altera `saudavel`. É `null` quando não há estado ou a leitura falha.
+
+Monitoramento com UptimeRobot:
+
+1. Crie um monitor **HTTP(s)** para `https://<seu-worker>/health`. O HTTP 200 confirma que o processo está no ar; se o worker cair ou travar, o Render reinicia e o monitor alerta a indisponibilidade.
+2. Para detectar também o incremental parado ou atrasado, crie um monitor do tipo **Keyword** para a mesma URL com a palavra-chave `"saudavel":true` (exatamente assim, sem espaços, como o JSON é serializado) e alerta quando a palavra-chave **não** existir. Enquanto a carga estiver fresca a keyword é encontrada; quando `saudavel` virar `false` (ou o worker parar de responder), o alerta dispara.
+3. O monitor Keyword já cobre também a queda do worker, então o monitor HTTP pode ser mantido só para acompanhar disponibilidade e histórico de resposta. Ajuste `HEALTH_MAX_IDLE_MS` conforme a folga desejada acima do intervalo de `SYNC_INCREMENTAL_INTERVAL_MS` (padrão: execução a cada 5 min, alerta após 15 min sem execução bem-sucedida).
 
 ## 4. Linha de comando
 

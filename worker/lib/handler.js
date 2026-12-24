@@ -84,12 +84,60 @@ function erroJson(status, mensagem, extra) {
   return Object.assign({ ok: false, erro: mensagem }, extra || {});
 }
 
+const HEALTH_MAX_IDLE_PADRAO_MS = 900000;
+const DATA_MAX_MS = 8.64e15;
+
+function parseTempoMs(valor) {
+  if (typeof valor === 'number') return Number.isFinite(valor) ? valor : NaN;
+  if (typeof valor !== 'string') return NaN;
+  const texto = valor.trim();
+  if (!texto) return NaN;
+  if (/^\d{11,}$/.test(texto)) {
+    const n = Number(texto);
+    return Number.isFinite(n) ? n : NaN;
+  }
+  return Date.parse(texto);
+}
+
+function dataMaisRecenteMs(valores) {
+  let maior = null;
+  for (let i = 0; i < valores.length; i++) {
+    const ms = parseTempoMs(valores[i]);
+    if (!Number.isFinite(ms) || Math.abs(ms) > DATA_MAX_MS) continue;
+    if (maior === null || ms > maior) maior = ms;
+  }
+  return maior;
+}
+
+function isoDeMs(ms) {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return null;
+  try {
+    return new Date(ms).toISOString();
+  } catch (e) {
+    return null;
+  }
+}
+
 function criarHandler(deps) {
   const config = deps.config || {};
   const sync = deps.sync;
   const store = deps.store;
   const logger = deps.logger || console;
+  const now = typeof deps.now === 'function' ? deps.now : Date.now;
+  const healthMaxIdleMs = Number(config.healthMaxIdleMs) > 0 && Number.isFinite(Number(config.healthMaxIdleMs))
+    ? Math.floor(Number(config.healthMaxIdleMs))
+    : HEALTH_MAX_IDLE_PADRAO_MS;
   const limiteCorpo = Number(config.maxBodyBytes) > 0 ? Number(config.maxBodyBytes) : 1024 * 1024;
+
+  function agoraMsAtual() {
+    try {
+      const valor = now();
+      const ms = valor instanceof Date ? valor.getTime() : Number(valor);
+      return Number.isFinite(ms) ? ms : Date.now();
+    } catch (e) {
+      return Date.now();
+    }
+  }
 
   function log(nivel, msg) {
     try {
@@ -243,6 +291,96 @@ function criarHandler(deps) {
     return enviarJson(res, 200, saida);
   }
 
+  async function lerEstadoHealth(chave) {
+    try {
+      if (!store || typeof store.lerEstado !== 'function') return { ok: true, valor: null };
+      const valor = await store.lerEstado(chave);
+      const objeto = valor && typeof valor === 'object' && !Array.isArray(valor) ? valor : null;
+      return { ok: true, valor: objeto };
+    } catch (err) {
+      log('warn', 'Falha ao ler estado "' + chave + '" para /health: ' + (err && err.message ? err.message : String(err)));
+      return { ok: false, valor: null };
+    }
+  }
+
+  async function tratarHealth(req, res) {
+    const agoraMs = agoraMsAtual();
+    const frescor = { limite_ms: healthMaxIdleMs, incremental: null, reconciliacao: null };
+    let saudavel = false;
+    let status = 'desconhecido';
+    try {
+      // Leituras independentes em paralelo; falha em uma não impede a outra.
+      const leituras = await Promise.all([
+        lerEstadoHealth('incremental'),
+        lerEstadoHealth('reconciliacao')
+      ]);
+      const leituraInc = leituras[0];
+      const leituraRec = leituras[1];
+
+      if (leituraRec.ok && leituraRec.valor) {
+        const rec = leituraRec.valor;
+        const recEmMs = dataMaisRecenteMs([rec.ultima_em, rec.atualizado_em]);
+        frescor.reconciliacao = {
+          em: isoDeMs(recEmMs),
+          idade_ms: recEmMs === null ? null : Math.max(0, agoraMs - recEmMs),
+          status: typeof rec.status === 'string' ? rec.status : null,
+          completo: rec.completo === true
+        };
+      }
+
+      if (!leituraInc.ok) {
+        saudavel = false;
+        status = 'desconhecido';
+      } else if (!leituraInc.valor) {
+        saudavel = false;
+        status = 'sem_execucao';
+      } else {
+        const inc = leituraInc.valor;
+        const ultima = inc.ultima_execucao && typeof inc.ultima_execucao === 'object' && !Array.isArray(inc.ultima_execucao)
+          ? inc.ultima_execucao
+          : null;
+        const emMs = dataMaisRecenteMs([ultima && ultima.em, inc.atualizado_em]);
+        const idadeMs = emMs === null ? null : Math.max(0, agoraMs - emMs);
+        const statusUltimo = ultima && typeof ultima.status === 'string' ? ultima.status : null;
+        const atrasado = emMs === null ? true : idadeMs > healthMaxIdleMs;
+        frescor.incremental = {
+          em: isoDeMs(emMs),
+          idade_ms: idadeMs,
+          status: statusUltimo,
+          atrasado: atrasado,
+          completo: !!(ultima && ultima.completo === true)
+        };
+        if (statusUltimo === 'erro') {
+          saudavel = false;
+          status = 'erro';
+        } else if (emMs === null) {
+          saudavel = false;
+          status = 'sem_execucao';
+        } else if (atrasado) {
+          saudavel = false;
+          status = 'atrasado';
+        } else {
+          saudavel = true;
+          status = 'ok';
+        }
+      }
+    } catch (err) {
+      log('error', 'Falha inesperada ao montar /health: ' + (err && err.message ? err.message : String(err)));
+      saudavel = false;
+      status = 'desconhecido';
+      frescor.incremental = null;
+      frescor.reconciliacao = null;
+    }
+    return enviarJson(res, 200, {
+      ok: true,
+      service: 'cisu-worker',
+      agora: isoDeMs(agoraMs) || new Date().toISOString(),
+      saudavel: saudavel,
+      status: status,
+      frescor: frescor
+    });
+  }
+
   return async function handler(req, res) {
     try {
       const metodo = String((req && req.method) || 'GET').toUpperCase();
@@ -251,7 +389,7 @@ function criarHandler(deps) {
 
       if (caminho === '/health') {
         if (metodo !== 'GET') return enviarJson(res, 405, erroJson(405, 'Método não permitido.'));
-        return enviarJson(res, 200, { ok: true, service: 'cisu-worker', agora: new Date().toISOString() });
+        return await tratarHealth(req, res);
       }
       if (caminho === '/webhook/chatwoot' || caminho === '/webhook') {
         if (metodo !== 'POST') return enviarJson(res, 405, erroJson(405, 'Método não permitido.'));

@@ -154,43 +154,6 @@ function padraoRelatorio_(periodo) {
   });
 }
 
-// Busca o cabeçalho original sem gravar o histórico de mensagens no banco.
-// Mantém apenas a primeira mensagem com título e a primeira com unidade.
-function padraoMensagens_(conversas) {
-  var infos = {};
-  var fila = conversas.map(function (c) { return { id: c.id, antes: null, titulo: null, unidade: null }; });
-  while (fila.length) {
-    var respostas = relFetchAll(fila.map(function (item) {
-      return relReqParams('/conversations/' + item.id + '/messages' + (item.antes ? '?before=' + item.antes : ''));
-    }));
-    var seguintes = [];
-    fila.forEach(function (item, i) {
-      var resp = respostas[i];
-      if (!resp || resp.getResponseCode() !== 200) throw new Error('Falha ao carregar mensagens do chamado ' + item.id);
-      var payload = relDados(JSON.parse(resp.getContentText())).payload;
-      if (!Array.isArray(payload)) throw new Error('Lista de mensagens inválida no chamado ' + item.id);
-      var menor = Infinity;
-      payload.forEach(function (msg) {
-        var id = Number(msg.id);
-        if (!Number.isSafeInteger(id) || id <= 0) throw new Error('ID de mensagem inválido.');
-        menor = Math.min(menor, id);
-        var texto = String(msg.content || '');
-        if (/(^|\n)\s*>\s*Titulo\s*:/i.test(texto) && (!item.titulo || id < item.titulo.id)) item.titulo = msg;
-        if (/(^|\n)\s*>\s*Unidade\s*:/i.test(texto) && (!item.unidade || id < item.unidade.id)) item.unidade = msg;
-      });
-      if (payload.length >= 20) {
-        if (item.antes !== null && menor >= item.antes) throw new Error('Paginação de mensagens sem avanço no chamado ' + item.id);
-        item.antes = menor;
-        seguintes.push(item);
-      } else {
-        infos[item.id] = relExtrairMensagem([item.titulo, item.unidade].filter(Boolean));
-      }
-    });
-    fila = seguintes;
-  }
-  return infos;
-}
-
 // Uma passagem por criação inclui chamados antigos corrigidos, reabertos e excluídos.
 // Carrega títulos somente dos chamados com ambas as datas da Consulta Padrão.
 function padraoPrepararPagina_(conversas, carga, publicada) {
@@ -787,7 +750,7 @@ function desinstalarSincronizacaoConsultaPadrao() {
 }
 
 // Conferência pelo editor. Usa o dia anterior, ou as datas opcionais nas propriedades.
-function relPadraoChatwoot_(periodo) {
+function padraoConferenciaChatwoot_(periodo) {
   var coleta = relColetar(periodo, function (r) {
     return !!r.data_inicio && r.data_inicio >= periodo.ini && r.data_inicio <= periodo.fim &&
       !!r.data_conclusao && r.data_conclusao >= periodo.ini && r.data_conclusao <= periodo.fim;
@@ -804,7 +767,7 @@ function conferirConsultaPadrao() {
   var periodo = relPeriodo({ data_inicio: props.getProperty('CISU_CONFERIR_INICIO') || ontem,
     data_fim: props.getProperty('CISU_CONFERIR_FIM') || ontem });
   var nova = padraoRelatorio_(periodo);
-  var antiga = relPadraoChatwoot_(periodo);
+  var antiga = padraoConferenciaChatwoot_(periodo);
   var bloco = antiga.blocos[0];
   if (antiga.meta.truncado || antiga.meta.mensagens_parciais || bloco.total !== bloco.linhas.length) {
     throw new Error('Conferência inconclusiva: a consulta original retornou dados parciais. Escolha um período menor.');

@@ -22,6 +22,34 @@ create table if not exists public.cisu_chatwoot_objetos (
 );
 create index if not exists cisu_chatwoot_objetos_tipo
   on public.cisu_chatwoot_objetos (carga, tipo, conversa_id);
+-- Índice parcial funcional da última mensagem; o limite de 18 dígitos evita
+-- overflow do cast para bigint na expressão e na função cisu_worker_ultima_mensagem.
+create index if not exists cisu_chatwoot_objetos_msg_ultima
+  on public.cisu_chatwoot_objetos (carga, conversa_id, ((case when id ~ '^[0-9]{1,18}$' then id::bigint end)))
+  where tipo = 'mensagem';
+
+-- Checagens de integridade como NOT VALID: valem para novas gravações sem
+-- bloquear a instalação em bases que já tenham dados antigos.
+do $$
+begin
+  if not exists (
+    select 1 from pg_catalog.pg_constraint
+    where conrelid = 'public.cisu_padrao_linhas'::regclass
+      and conname = 'cisu_padrao_linhas_chamado_positivo'
+  ) then
+    alter table public.cisu_padrao_linhas
+      add constraint cisu_padrao_linhas_chamado_positivo check (chamado > 0) not valid;
+  end if;
+  if not exists (
+    select 1 from pg_catalog.pg_constraint
+    where conrelid = 'public.cisu_chatwoot_objetos'::regclass
+      and conname = 'cisu_chatwoot_objetos_conversa_positiva'
+  ) then
+    alter table public.cisu_chatwoot_objetos
+      add constraint cisu_chatwoot_objetos_conversa_positiva check (conversa_id is null or conversa_id > 0) not valid;
+  end if;
+end;
+$$;
 
 create table if not exists public.cisu_padrao_publicacao (
   id integer primary key check (id = 1),
@@ -31,6 +59,7 @@ create table if not exists public.cisu_padrao_publicacao (
 -- atualizada_em muda a cada sincronização incremental/webhook do worker.
 alter table public.cisu_padrao_publicacao add column if not exists atualizada_em timestamptz;
 update public.cisu_padrao_publicacao set atualizada_em = concluida_em where atualizada_em is null;
+alter table public.cisu_padrao_publicacao alter column atualizada_em set not null;
 alter table public.cisu_padrao_linhas enable row level security;
 alter table public.cisu_padrao_publicacao enable row level security;
 alter table public.cisu_chatwoot_objetos enable row level security;
@@ -100,11 +129,16 @@ create table if not exists public.cisu_execucoes (
   detalhe jsonb,
   criado_em timestamptz not null default now()
 );
-create index if not exists cisu_execucoes_tipo_criado
-  on public.cisu_execucoes (tipo, criado_em desc);
+create index if not exists cisu_execucoes_criado_id
+  on public.cisu_execucoes (criado_em desc, id desc);
+create index if not exists cisu_execucoes_tipo_criado_id
+  on public.cisu_execucoes (tipo, criado_em desc, id desc);
+-- Substituído por cisu_execucoes_tipo_criado_id (mesma coluna líder + id).
+drop index if exists public.cisu_execucoes_tipo_criado;
 alter table public.cisu_execucoes enable row level security;
 revoke all on public.cisu_execucoes from public, anon, authenticated;
 grant select, insert, update, delete on public.cisu_execucoes to service_role;
+revoke all on sequence public.cisu_execucoes_id_seq from public, anon, authenticated;
 grant usage, select on sequence public.cisu_execucoes_id_seq to service_role;
 
 -- Estado do worker (cursor incremental, última reconciliação, último webhook).
@@ -159,7 +193,7 @@ $$;
 -- para buscar somente mensagens novas (?after=<id>).
 create or replace function public.cisu_worker_ultima_mensagem(p_carga uuid, p_conversa bigint)
 returns bigint language sql stable security invoker set search_path = '' as $$
-  select max(case when o.id ~ '^[0-9]+$' then o.id::bigint end)
+  select max(case when o.id ~ '^[0-9]{1,18}$' then o.id::bigint end)
   from public.cisu_chatwoot_objetos o
   where o.carga = p_carga and o.tipo = 'mensagem' and o.conversa_id = p_conversa;
 $$;
@@ -179,6 +213,34 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
     ), '[]'::jsonb)
   ) from public.cisu_padrao_publicacao p where p.id = 1;
 $$;
-revoke all on function public.cisu_publicar_padrao(uuid), public.cisu_consultar_padrao(date,date), public.cisu_limpar_cargas_antigas(uuid, integer), public.cisu_registrar_execucao(text, text, timestamptz, timestamptz, integer, text, jsonb), public.cisu_worker_ultima_mensagem(uuid, bigint) from public, anon, authenticated;
-grant execute on function public.cisu_publicar_padrao(uuid), public.cisu_consultar_padrao(date,date), public.cisu_limpar_cargas_antigas(uuid, integer), public.cisu_registrar_execucao(text, text, timestamptz, timestamptz, integer, text, jsonb), public.cisu_worker_ultima_mensagem(uuid, bigint) to service_role;
+
+-- Remoção transacional de conversas: apaga as linhas da Consulta Padrão e os
+-- objetos (conversa e mensagens) da carga e devolve o total removido.
+create or replace function public.cisu_remover_conversas(p_carga uuid, p_ids bigint[])
+returns integer language plpgsql security invoker set search_path = '' as $$
+declare
+  v_linhas integer := 0;
+  v_objetos integer := 0;
+begin
+  if p_ids is null or coalesce(array_length(p_ids, 1), 0) = 0 then
+    return 0;
+  end if;
+
+  delete from public.cisu_padrao_linhas
+  where carga = p_carga and chamado = any(p_ids);
+  get diagnostics v_linhas = row_count;
+
+  delete from public.cisu_chatwoot_objetos
+  where carga = p_carga
+    and (
+      (tipo = 'conversa' and id in (select x::text from unnest(p_ids) x))
+      or (tipo = 'mensagem' and conversa_id = any(p_ids))
+    );
+  get diagnostics v_objetos = row_count;
+
+  return v_linhas + v_objetos;
+end;
+$$;
+revoke all on function public.cisu_publicar_padrao(uuid), public.cisu_consultar_padrao(date,date), public.cisu_limpar_cargas_antigas(uuid, integer), public.cisu_registrar_execucao(text, text, timestamptz, timestamptz, integer, text, jsonb), public.cisu_worker_ultima_mensagem(uuid, bigint), public.cisu_remover_conversas(uuid, bigint[]) from public, anon, authenticated;
+grant execute on function public.cisu_publicar_padrao(uuid), public.cisu_consultar_padrao(date,date), public.cisu_limpar_cargas_antigas(uuid, integer), public.cisu_registrar_execucao(text, text, timestamptz, timestamptz, integer, text, jsonb), public.cisu_worker_ultima_mensagem(uuid, bigint), public.cisu_remover_conversas(uuid, bigint[]) to service_role;
 commit;

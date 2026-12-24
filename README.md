@@ -6,6 +6,7 @@ Site do SGO/CISU (`index.html`, publicado no GitHub Pages/Vercel) e backend em G
 
 - `index.html`: aplicação web (dashboard, relatórios, consultas do banco, permissões e preenchimento de CISU).
 - `Codigo.gs`: Web App (GET/POST), autenticação, permissões, Chatwoot, auditoria, backup diário da planilha.
+- `Dashboard.gs`: rotas do dashboard (`registros`, `proximo_cisu`, `paradas_longas`) e numeração sequencial de CISU na planilha de controle.
 - `Relatorios.gs`: catálogo e execução dos relatórios, consultas SQL salvas, relatórios da Consulta Padrão.
 - `ConsultaPadraoSupabase.gs`: carga pública do Chatwoot no Supabase, retomada, limpeza e situação.
 - `Diagnostico.gs`: funções auxiliares de diagnóstico no editor do Apps Script.
@@ -31,7 +32,7 @@ Padrão dos arquivos de texto: UTF-8 sem BOM, quebras LF, sem caractere de subst
 
 ## Publicação
 
-1. Apps Script (projeto do SGO): copiar o conteúdo de `Codigo.gs`, `Relatorios.gs`, `ConsultaPadraoSupabase.gs` e `Diagnostico.gs` (este último apenas se mudou) para os arquivos correspondentes e salvar.
+1. Apps Script (projeto do SGO): copiar o conteúdo de `Codigo.gs`, `Relatorios.gs`, `ConsultaPadraoSupabase.gs` e `Diagnostico.gs` (este último apenas se mudou) para os arquivos correspondentes e salvar. O `Dashboard.gs` deve ser adicionado como um novo arquivo de script chamado `Dashboard` (cole o conteúdo e salve): ele fornece as rotas `registros`, `proximo_cisu` e `paradas_longas` usadas pelo dashboard e a função `proximoCisuPlanilha`, chamada pelo `Codigo.gs` para numerar o CISU.
 2. Implantar → Gerenciar implantações → editar a implantação existente → Nova versão (mantém a URL `/exec`).
 3. Em `Consulta Padrão`, após alterar o SQL, executar `consulta_padrao.sql` no SQL Editor do Supabase. No modelo antigo (sem worker), rodar `instalarSincronizacaoConsultaPadrao` (ou `forcarSincronizacaoConsultaPadrao`) uma vez no editor do Apps Script — o gatilho de 5 minutos é reinstalado. No modelo novo (Fase 3), publicar o `worker/` conforme `worker/README.md`, validar e executar `desinstalarSincronizacaoConsultaPadrao` no Apps Script para remover a carga completa de 12 h.
 4. `index.html`: publicar no GitHub Pages/Vercel e recarregar com Ctrl+F5.

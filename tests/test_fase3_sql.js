@@ -14,6 +14,7 @@ const html = ler('index.html');
 const readme = ler('README.md');
 const workerReadme = ler('worker/README.md');
 const instalar = ler('Instalar.md');
+const migracaoEndurecer = ler('supabase/migrations/20261224000000_endurecer_worker.sql');
 
 function contem(texto, trecho, rotulo) {
   assert.ok(texto.indexOf(trecho) !== -1, (rotulo || 'arquivo') + ' deveria conter: ' + trecho);
@@ -27,6 +28,7 @@ function grupoSqlPublicacao() {
   // Coluna de frescor criada de forma idempotente e preenchida para a carga atual.
   assert.ok(/alter table public\.cisu_padrao_publicacao\s+add column if not exists atualizada_em timestamptz;/i.test(sql));
   assert.ok(/update public\.cisu_padrao_publicacao\s+set atualizada_em = concluida_em\s+where atualizada_em is null;/i.test(sql));
+  assert.ok(/alter table public\.cisu_padrao_publicacao\s+alter column atualizada_em set not null;/i.test(sql));
   // A publicação de uma carga nova zera o frescor para o momento da carga.
   assert.ok(/insert into public\.cisu_padrao_publicacao\s*\(id, carga, concluida_em, atualizada_em\)/i.test(sql));
   assert.ok(/atualizada_em = excluded\.atualizada_em/i.test(sql));
@@ -53,16 +55,83 @@ function grupoSqlRpc() {
   const rpc = sql.slice(sql.indexOf('create or replace function public.cisu_worker_ultima_mensagem'));
   assert.ok(/o\.tipo = 'mensagem'/i.test(rpc));
   assert.ok(/o\.conversa_id = p_conversa/i.test(rpc));
-  assert.ok(/o\.id ~ '\^\[0-9\]\+\$'/i.test(rpc));
+  assert.ok(/o\.id ~ '\^\[0-9\]\{1,18\}\$'/i.test(rpc));
 
   const consultar = sql.slice(sql.indexOf('create or replace function public.cisu_consultar_padrao'));
   assert.ok(/'atualizado_em',\s*coalesce\(p\.atualizada_em,\s*p\.concluida_em\)/i.test(consultar));
   assert.ok(/'carga_concluida_em',\s*p\.concluida_em/i.test(consultar));
-  assert.ok(/revoke all on function public\.cisu_publicar_padrao\(uuid\), public\.cisu_consultar_padrao\(date,date\), public\.cisu_limpar_cargas_antigas\(uuid, integer\), public\.cisu_registrar_execucao\(text, text, timestamptz, timestamptz, integer, text, jsonb\), public\.cisu_worker_ultima_mensagem\(uuid, bigint\) from public, anon, authenticated;/i.test(sql));
-  assert.ok(/grant execute on function public\.cisu_publicar_padrao\(uuid\), public\.cisu_consultar_padrao\(date,date\), public\.cisu_limpar_cargas_antigas\(uuid, integer\), public\.cisu_registrar_execucao\(text, text, timestamptz, timestamptz, integer, text, jsonb\), public\.cisu_worker_ultima_mensagem\(uuid, bigint\) to service_role;/i.test(sql));
+  assert.ok(/revoke all on function public\.cisu_publicar_padrao\(uuid\), public\.cisu_consultar_padrao\(date,date\), public\.cisu_limpar_cargas_antigas\(uuid, integer\), public\.cisu_registrar_execucao\(text, text, timestamptz, timestamptz, integer, text, jsonb\), public\.cisu_worker_ultima_mensagem\(uuid, bigint\), public\.cisu_remover_conversas\(uuid, bigint\[\]\) from public, anon, authenticated;/i.test(sql));
+  assert.ok(/grant execute on function public\.cisu_publicar_padrao\(uuid\), public\.cisu_consultar_padrao\(date,date\), public\.cisu_limpar_cargas_antigas\(uuid, integer\), public\.cisu_registrar_execucao\(text, text, timestamptz, timestamptz, integer, text, jsonb\), public\.cisu_worker_ultima_mensagem\(uuid, bigint\), public\.cisu_remover_conversas\(uuid, bigint\[\]\) to service_role;/i.test(sql));
   // O script continua transacional.
   assert.ok(/\nbegin;\n/i.test(sql));
   assert.ok(/\ncommit;\s*$/i.test(sql) || /\ncommit;\n/i.test(sql));
+}
+
+function verificarEndurecimento(texto, rotulo) {
+  // Índice parcial funcional da última mensagem (mesmo regex de 18 dígitos).
+  assert.ok(/create index if not exists cisu_chatwoot_objetos_msg_ultima\s+on public\.cisu_chatwoot_objetos \(carga, conversa_id, \(\(case when id ~ '\^\[0-9\]\{1,18\}\$' then id::bigint end\)\)\)\s+where tipo = 'mensagem';/i.test(texto), rotulo + ': índice cisu_chatwoot_objetos_msg_ultima');
+  // Função da última mensagem com regex limitado para não estourar bigint.
+  assert.ok(/create or replace function public\.cisu_worker_ultima_mensagem\(p_carga uuid, p_conversa bigint\)\s+returns bigint language sql stable security invoker set search_path = ''/i.test(texto), rotulo + ': função cisu_worker_ultima_mensagem');
+  const ultima = texto.slice(texto.indexOf('create or replace function public.cisu_worker_ultima_mensagem'));
+  assert.ok(/select max\(case when o\.id ~ '\^\[0-9\]\{1,18\}\$' then o\.id::bigint end\)/i.test(ultima), rotulo + ': corpo da cisu_worker_ultima_mensagem');
+  assert.ok(/o\.carga = p_carga and o\.tipo = 'mensagem' and o\.conversa_id = p_conversa;/i.test(ultima), rotulo + ': filtro da cisu_worker_ultima_mensagem');
+  // Índices da poda do histórico de execuções.
+  assert.ok(/create index if not exists cisu_execucoes_criado_id\s+on public\.cisu_execucoes \(criado_em desc, id desc\);/i.test(texto), rotulo + ': índice cisu_execucoes_criado_id');
+  assert.ok(/create index if not exists cisu_execucoes_tipo_criado_id\s+on public\.cisu_execucoes \(tipo, criado_em desc, id desc\);/i.test(texto), rotulo + ': índice cisu_execucoes_tipo_criado_id');
+  // Sequence do histórico sem acesso de public/anon/authenticated.
+  assert.ok(/revoke all on sequence public\.cisu_execucoes_id_seq from public, anon, authenticated;/i.test(texto), rotulo + ': revoke da sequence');
+  assert.ok(/grant usage, select on sequence public\.cisu_execucoes_id_seq to service_role;/i.test(texto), rotulo + ': grant da sequence para service_role');
+  // atualizada_em obrigatória.
+  assert.ok(/alter table public\.cisu_padrao_publicacao\s+alter column atualizada_em set not null;/i.test(texto), rotulo + ': atualizada_em not null');
+  // RPC transacional de remoção de conversas.
+  assert.ok(/create or replace function public\.cisu_remover_conversas\(p_carga uuid, p_ids bigint\[\]\)\s+returns integer language plpgsql security invoker set search_path = ''/i.test(texto), rotulo + ': função cisu_remover_conversas');
+  const remover = texto.slice(texto.indexOf('create or replace function public.cisu_remover_conversas'));
+  assert.ok(/if p_ids is null or coalesce\(array_length\(p_ids, 1\), 0\) = 0 then\s+return 0;/i.test(remover), rotulo + ': retorno 0 para p_ids vazio/nulo');
+  assert.ok(/delete from public\.cisu_padrao_linhas\s+where carga = p_carga and chamado = any\(p_ids\);/i.test(remover), rotulo + ': delete das linhas da consulta');
+  assert.ok(/tipo = 'conversa' and id in \(select x::text from unnest\(p_ids\) x\)/i.test(remover), rotulo + ': delete da conversa');
+  assert.ok(/tipo = 'mensagem' and conversa_id = any\(p_ids\)/i.test(remover), rotulo + ': delete das mensagens');
+  assert.ok(/get diagnostics v_linhas = row_count;/i.test(remover), rotulo + ': row_count das linhas');
+  assert.ok(/get diagnostics v_objetos = row_count;/i.test(remover), rotulo + ': row_count dos objetos');
+  assert.ok(/return v_linhas \+ v_objetos;/i.test(remover), rotulo + ': retorno do total removido');
+  assert.ok(/security invoker set search_path = ''/i.test(remover), rotulo + ': search_path vazio');
+  // Checagens de integridade criadas por bloco DO, sem validar dados antigos.
+  assert.ok(/do \$\$/.test(texto), rotulo + ': bloco DO');
+  assert.ok(/from pg_catalog\.pg_constraint/i.test(texto), rotulo + ': consulta a pg_constraint');
+  assert.ok(/conname = 'cisu_padrao_linhas_chamado_positivo'/.test(texto), rotulo + ': checagem de conname da linha');
+  assert.ok(/add constraint cisu_padrao_linhas_chamado_positivo check \(chamado > 0\) not valid;/i.test(texto), rotulo + ': check chamado > 0 not valid');
+  assert.ok(/conname = 'cisu_chatwoot_objetos_conversa_positiva'/.test(texto), rotulo + ': checagem de conname do objeto');
+  assert.ok(/add constraint cisu_chatwoot_objetos_conversa_positiva check \(conversa_id is null or conversa_id > 0\) not valid;/i.test(texto), rotulo + ': check conversa_id not valid');
+}
+
+function grupoSqlEndurecimento() {
+  verificarEndurecimento(sql, 'consulta_padrao.sql');
+  // As funções novas entram nas linhas finais de revoke/grant execute.
+  assert.ok(/public\.cisu_remover_conversas\(uuid, bigint\[\]\) from public, anon, authenticated;/i.test(sql));
+  assert.ok(/public\.cisu_remover_conversas\(uuid, bigint\[\]\) to service_role;/i.test(sql));
+  assert.ok(/revoke all on function public\.cisu_publicar_padrao\(uuid\)[\s\S]*?public\.cisu_remover_conversas\(uuid, bigint\[\]\) from public, anon, authenticated;/i.test(sql));
+  assert.ok(/grant execute on function public\.cisu_publicar_padrao\(uuid\)[\s\S]*?public\.cisu_remover_conversas\(uuid, bigint\[\]\) to service_role;/i.test(sql));
+  // Reexecução idempotente: sem create index/table/function sem proteção.
+  const indices = sql.match(/create index(?! if not exists)/gi) || [];
+  assert.strictEqual(indices.length, 0, 'consulta_padrao.sql: todo create index deve usar if not exists');
+  // O índice antigo de execuções foi substituído pelo de (tipo, criado_em, id).
+  assert.ok(/drop index if exists public\.cisu_execucoes_tipo_criado;/i.test(sql));
+}
+
+function grupoMigracaoEndurecerWorker() {
+  verificarEndurecimento(migracaoEndurecer, 'migração endurecer_worker');
+  // Revoke/grant explícitos das funções tocadas pela migração.
+  assert.ok(/revoke all on function public\.cisu_worker_ultima_mensagem\(uuid, bigint\) from public, anon, authenticated;/i.test(migracaoEndurecer));
+  assert.ok(/grant execute on function public\.cisu_worker_ultima_mensagem\(uuid, bigint\) to service_role;/i.test(migracaoEndurecer));
+  assert.ok(/revoke all on function public\.cisu_remover_conversas\(uuid, bigint\[\]\) from public, anon, authenticated;/i.test(migracaoEndurecer));
+  assert.ok(/grant execute on function public\.cisu_remover_conversas\(uuid, bigint\[\]\) to service_role;/i.test(migracaoEndurecer));
+  // A migração incremental é transacional e idempotente.
+  assert.ok(/\nbegin;\n/i.test(migracaoEndurecer), 'migração deve abrir transação com begin;');
+  assert.ok(/\ncommit;\s*$/i.test(migracaoEndurecer), 'migração deve fechar transação com commit;');
+  assert.ok(/add column if not exists atualizada_em timestamptz;/i.test(migracaoEndurecer));
+  assert.ok(/update public\.cisu_padrao_publicacao set atualizada_em = concluida_em where atualizada_em is null;/i.test(migracaoEndurecer));
+  const indices = migracaoEndurecer.match(/create index(?! if not exists)/gi) || [];
+  assert.strictEqual(indices.length, 0, 'migração: todo create index deve usar if not exists');
+  assert.ok(/drop index if exists public\.cisu_execucoes_tipo_criado;/i.test(migracaoEndurecer));
 }
 
 function grupoAppsScript() {
@@ -202,6 +271,8 @@ function grupoConfig() {
     ['sqlPublicacao', grupoSqlPublicacao],
     ['sqlWorker', grupoSqlWorker],
     ['sqlRpc', grupoSqlRpc],
+    ['sqlEndurecimento', grupoSqlEndurecimento],
+    ['migracaoEndurecerWorker', grupoMigracaoEndurecerWorker],
     ['appsScript', grupoAppsScript],
     ['saudeCodigo', grupoSaudeCodigo],
     ['index', grupoIndex],
