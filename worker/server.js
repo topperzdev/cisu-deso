@@ -36,6 +36,15 @@ function montarDependencias(env, opcoes) {
   return { config: config, httpClient: httpClient, chatwoot: chatwoot, store: store, sync: sync, logger: logger };
 }
 
+function deveReconciliarNoInicio(estado, agoraMs, intervaloMs) {
+  if (!estado || !estado.ultima_em) return true;
+  const ultima = Date.parse(estado.ultima_em);
+  if (!Number.isFinite(ultima) || ultima <= 0) return true;
+  const completa = estado.completo === true && estado.status === 'ok';
+  if (!completa) return true;
+  return agoraMs - ultima >= intervaloMs;
+}
+
 async function iniciarServidor(env, opcoes) {
   const opt = opcoes || {};
   const deps = montarDependencias(env, opt);
@@ -98,8 +107,7 @@ async function iniciarServidor(env, opcoes) {
       let deveRodar = true;
       try {
         const estado = await deps.store.lerEstado('reconciliacao');
-        const ultima = estado && estado.ultima_em ? Date.parse(estado.ultima_em) : 0;
-        if (ultima && Date.now() - ultima < config.reconcileIntervalMs) deveRodar = false;
+        deveRodar = deveReconciliarNoInicio(estado, Date.now(), config.reconcileIntervalMs);
       } catch (err) {
         try { logger.warn('[cisu-worker] não foi possível ler o estado da reconciliação; ela será executada: ' + (err && err.message ? err.message : String(err))); } catch (e) { /* ignora */ }
       }
@@ -183,4 +191,8 @@ if (require.main === module) {
   })();
 }
 
-module.exports = { montarDependencias: montarDependencias, iniciarServidor: iniciarServidor };
+module.exports = {
+  montarDependencias: montarDependencias,
+  iniciarServidor: iniciarServidor,
+  deveReconciliarNoInicio: deveReconciliarNoInicio
+};

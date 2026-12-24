@@ -3,7 +3,7 @@
 // Utilitário de linha de comando do worker. Serve para cron externo,
 // diagnóstico e execuções manuais sem subir o servidor HTTP.
 //   node worker/cli.js incremental [--budget-ms=45000]
-//   node worker/cli.js reconcile   [--budget-ms=240000]
+//   node worker/cli.js reconcile   [--budget-ms=900000]
 //   node worker/cli.js sync 5348
 //   node worker/cli.js status
 

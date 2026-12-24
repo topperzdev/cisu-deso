@@ -71,7 +71,7 @@ function criarSincronizador(deps) {
   const maxHeaderPages = Number(config.maxHeaderPages) > 0 ? Number(config.maxHeaderPages) : 50;
   const overlap = Number(config.incrementalOverlapSeconds) >= 0 ? Number(config.incrementalOverlapSeconds) : 120;
   const budgetPadrao = Number(config.syncBudgetMs) > 0 ? Number(config.syncBudgetMs) : 45000;
-  const budgetReconcile = Number(config.reconcileBudgetMs) > 0 ? Number(config.reconcileBudgetMs) : 240000;
+  const budgetReconcile = Number(config.reconcileBudgetMs) > 0 ? Number(config.reconcileBudgetMs) : 900000;
 
   function log(nivel, mensagem) {
     try {

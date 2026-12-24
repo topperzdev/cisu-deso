@@ -50,7 +50,7 @@ function carregarConfig(env) {
     host: textoEnv(origem, ['HOST']) || '0.0.0.0',
     port: numeroEnv(origem, 'PORT', 8787, { min: 1, max: 65535 }),
     syncBudgetMs: numeroEnv(origem, 'SYNC_BUDGET_MS', 45000, { min: 1000, max: 900000 }),
-    reconcileBudgetMs: numeroEnv(origem, 'RECONCILE_BUDGET_MS', 240000, { min: 1000, max: 1800000 }),
+    reconcileBudgetMs: numeroEnv(origem, 'RECONCILE_BUDGET_MS', 900000, { min: 1000, max: 1800000 }),
     concurrency: numeroEnv(origem, 'SYNC_CONCURRENCY', 4, { min: 1, max: 8 }),
     incrementalIntervalMs: numeroEnv(origem, 'SYNC_INCREMENTAL_INTERVAL_MS', 5 * 60 * 1000, { min: 1000, max: 24 * 3600 * 1000 }),
     reconcileIntervalMs: numeroEnv(origem, 'SYNC_RECONCILE_INTERVAL_MS', 12 * 3600 * 1000, { min: 60000, max: 7 * 24 * 3600 * 1000 }),

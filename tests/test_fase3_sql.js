@@ -168,7 +168,7 @@ function grupoConfig() {
   assert.strictEqual(cfg.syncBudgetMs, 30000);
   assert.strictEqual(cfg.incrementalOverlapSeconds, 60);
   assert.strictEqual(cfg.scheduler, false);
-  assert.strictEqual(cfg.reconcileBudgetMs, 240000);
+  assert.strictEqual(cfg.reconcileBudgetMs, 900000);
   assert.strictEqual(cfg.concurrency, 4);
   assert.doesNotThrow(() => validarConfig(cfg, { exigirWebhook: true, exigirAdmin: true }));
 

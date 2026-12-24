@@ -34,7 +34,7 @@ A carga completa de 12 horas do Apps Script deixa de ser necessária depois que 
 | `PORT` | não | `8787` | Porta HTTP (o Render/Railway normalmente injeta a sua) |
 | `HOST` | não | `0.0.0.0` | Interface de escuta |
 | `SYNC_BUDGET_MS` | não | `45000` | Orçamento de tempo de cada execução incremental |
-| `RECONCILE_BUDGET_MS` | não | `240000` | Orçamento de tempo da reconciliação completa |
+| `RECONCILE_BUDGET_MS` | não | `900000` | Orçamento de tempo da reconciliação completa (15 min) |
 | `SYNC_INCREMENTAL_INTERVAL_MS` | não | `300000` | Intervalo do agendador incremental (5 min) |
 | `SYNC_RECONCILE_INTERVAL_MS` | não | `43200000` | Intervalo da reconciliação (12 h) |
 | `INCREMENTAL_OVERLAP_SECONDS` | não | `120` | Sobreposição de segurança do cursor incremental |
@@ -80,7 +80,7 @@ Os mesmos comandos funcionam sem subir o servidor HTTP (útil para cron externo,
 
 ```bash
 node worker/cli.js incremental --budget-ms=45000
-node worker/cli.js reconcile --budget-ms=240000
+node worker/cli.js reconcile --budget-ms=900000
 node worker/cli.js sync 5348
 node worker/cli.js status
 ```
@@ -141,7 +141,7 @@ Se precisar voltar ao modelo antigo, execute `instalarSincronizacaoConsultaPadra
 ## 7. Como o estado é controlado
 
 - `cisu_worker_estado.incremental`: `{ cursor, atualizado_em, ultima_execucao }`. O cursor é o maior `last_activity_at` (em segundos) coberto; cada execução começa em `cursor - INCREMENTAL_OVERLAP_SECONDS`. Se o orçamento acabar no meio (`parcial`), o cursor não avança e a próxima execução reaproveita o que já foi sincronizado (a revisão igual pula sem buscar o detalhe). Falhas por conversa limitam o novo cursor a `menor_falha + overlap`.
-- `cisu_worker_estado.reconciliacao`: `{ ultima_em, carga, total, atualizados, removidos, erros, completo, status }`. A remoção de conversas ausentes só ocorre quando a varredura termina sem erros.
+- `cisu_worker_estado.reconciliacao`: `{ ultima_em, carga, total, atualizados, removidos, erros, completo, status }`. A remoção de conversas ausentes só ocorre quando a varredura termina sem erros. Ao iniciar, o worker repete a reconciliação se o último estado não estiver completo ou tiver mais de `SYNC_RECONCILE_INTERVAL_MS`; o orçamento padrão de 15 min é dimensionado para a base inteira terminar em uma execução.
 - `cisu_worker_estado.webhook`: último evento recebido, IDs, resultado e erro (se houver).
 - Uma conversa só é considerada atualizada quando `cisu_padrao_linhas.revisao` (`updated_at/last_activity_at`) difere da listagem atual; o detalhe individual continua sendo obrigatório quando há mudança, para não herdar `custom_attributes` desatualizados da listagem.
 - O relógio “Dados atualizados em” (`atualizada_em`) só muda quando alguma conversa/contato é sincronizado ou removido.
