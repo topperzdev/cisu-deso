@@ -66,7 +66,9 @@ function criarFakeChatwoot(opcoes) {
     estado.chamadas.obterConversa++;
     estado.conversasPedidas.push(n);
     falha(estado.erros.obterConversa, n, 'Falha simulada no chamado ' + n);
-    if (!estado.detalhes.has(n)) throw new Error('Fake sem detalhe para o chamado ' + n);
+    if (!estado.detalhes.has(n)) {
+      throw Object.assign(new Error('Chamado ' + n + ' não encontrado no Chatwoot (404).'), { httpStatus: 404, status: 404 });
+    }
     return clone(estado.detalhes.get(n));
   }
 

@@ -8,6 +8,16 @@
 const { relRegistro, relProjetar, relExtrairMensagem, PADRAO_COLUNAS_CHATWOOT } = require('./projection');
 const { extrairConversaDetalhe, inteiroPositivo } = require('./chatwoot');
 
+// O Chatwoot pode paginar mensagens de 20 em 20 ou de 100 em 100. Só
+// consideramos a última página quando chegam menos de 20 itens (além de
+// conferir se o cursor de ID avançou), para não interromper a busca cedo.
+const MIN_MENSAGENS_PAGINA = 20;
+
+function erroAusente(err) {
+  if (!err) return false;
+  return Number(err.httpStatus) === 404 || Number(err.status) === 404;
+}
+
 function revisaoDe(conv) {
   if (!conv || !conv.updated_at) return '';
   return String(conv.updated_at) + '/' + String(conv.last_activity_at || '');
@@ -73,6 +83,12 @@ function criarSincronizador(deps) {
   const budgetPadrao = Number(config.syncBudgetMs) > 0 ? Number(config.syncBudgetMs) : 45000;
   const budgetReconcile = Number(config.reconcileBudgetMs) > 0 ? Number(config.reconcileBudgetMs) : 900000;
 
+  // Serializa sincronizações por conversa (webhook + incremental + reconciliação).
+  const filasConversa = new Map();
+  // Coalesce execuções concorrentes disparadas por timer e rota administrativa.
+  let incrementalEmCurso = null;
+  let reconciliacaoEmCurso = null;
+
   function log(nivel, mensagem) {
     try {
       const fn = logger && typeof logger[nivel] === 'function' ? logger[nivel] : null;
@@ -125,7 +141,7 @@ function criarSincronizador(deps) {
       });
       total += validas.length;
       const maior = maiorIdNumerico(validas);
-      if (mensagens.length < 100 || !maior || maior <= after) break;
+      if (mensagens.length < MIN_MENSAGENS_PAGINA || !maior || maior <= after) break;
       after = maior;
     }
     return { total: total, completo: false };
@@ -148,7 +164,7 @@ function criarSincronizador(deps) {
       });
       total += validas.length;
       const menor = menorIdNumerico(validas);
-      if (mensagens.length < 20) { completo = true; break; }
+      if (mensagens.length < MIN_MENSAGENS_PAGINA) { completo = true; break; }
       if (!menor || (antes !== null && menor >= antes)) { completo = true; break; }
       antes = menor;
     }
@@ -172,7 +188,7 @@ function criarSincronizador(deps) {
         if (temMarcadorCabecalho(m)) candidatos.push(m);
       });
       const menor = menorIdNumerico(validas);
-      if (mensagens.length < 20) break;
+      if (mensagens.length < MIN_MENSAGENS_PAGINA) break;
       if (!menor || (antes !== null && menor >= antes)) break;
       antes = menor;
     }
@@ -195,10 +211,8 @@ function criarSincronizador(deps) {
     return { titulo: info.titulo || '', resumo: info.resumo || '' };
   }
 
-  async function sincronizarConversa(id, opcoes) {
+  async function sincronizarConversaAgora(conversaId, opcoes) {
     const opt = opcoes || {};
-    const conversaId = inteiroPositivo(id);
-    if (!conversaId) throw new Error('ID do chamado inválido: ' + String(id));
     const carga = await cargaPublicada(opt);
 
     const anteriores = await Promise.all([
@@ -287,6 +301,25 @@ function criarSincronizador(deps) {
     };
   }
 
+  // Uma conversa nunca é sincronizada em paralelo com ela mesma: chamadas
+  // concorrentes (webhook, incremental, reconciliação) entram numa fila por ID
+  // e executam em sequência, evitando last-writer-wins com dados defasados.
+  function sincronizarConversa(id, opcoes) {
+    const conversaId = inteiroPositivo(id);
+    if (!conversaId) return Promise.reject(new Error('ID do chamado inválido: ' + String(id)));
+    const anterior = filasConversa.get(conversaId) || Promise.resolve();
+    const atual = anterior.then(function () {
+      return sincronizarConversaAgora(conversaId, opcoes);
+    });
+    // A cauda nunca rejeita: uma falha não interrompe a fila da conversa.
+    const cauda = atual.then(function () {}, function () {});
+    filasConversa.set(conversaId, cauda);
+    cauda.then(function () {
+      if (filasConversa.get(conversaId) === cauda) filasConversa.delete(conversaId);
+    });
+    return atual;
+  }
+
   async function sincronizarContato(id, opcoes) {
     const opt = opcoes || {};
     const contatoId = inteiroPositivo(id);
@@ -306,7 +339,7 @@ function criarSincronizador(deps) {
     return { id: contatoId, atualizado: true, ignorado: false, notas: notas.length };
   }
 
-  async function executarIncremental(opcoes) {
+  async function executarIncrementalAgora(opcoes) {
     const opt = opcoes || {};
     const inicio = now();
     const budgetMs = Number(opt.budgetMs) > 0 ? Number(opt.budgetMs) : budgetPadrao;
@@ -322,7 +355,12 @@ function criarSincronizador(deps) {
       throw err;
     }
     const carga = String(pub.carga);
-    const cursorSalvo = Number(estado && estado.cursor);
+    // O cursor só vale para a mesma carga publicada. Se a carga mudou (ou o
+    // estado é antigo e não tem carga), reinicia a partir da publicação para
+    // não pular conversas novas por causa de um cursor de outra carga.
+    const mesmaCarga = !!(estado && estado.carga !== undefined && estado.carga !== null &&
+      String(estado.carga) === carga);
+    const cursorSalvo = mesmaCarga ? Number(estado.cursor) : NaN;
     const cursor = Number.isFinite(cursorSalvo) && cursorSalvo > 0
       ? Math.floor(cursorSalvo)
       : epochSegundos(pub.atualizada_em || pub.concluida_em);
@@ -476,6 +514,7 @@ function criarSincronizador(deps) {
 
     try {
       await store.gravarEstado('incremental', {
+        carga: carga,
         cursor: novoCursor,
         atualizado_em: agora,
         ultima_execucao: {
@@ -519,7 +558,18 @@ function criarSincronizador(deps) {
     return resultado;
   }
 
-  async function executarReconciliacao(opcoes) {
+  function executarIncremental(opcoes) {
+    if (incrementalEmCurso) return incrementalEmCurso;
+    const execucao = executarIncrementalAgora(opcoes);
+    incrementalEmCurso = execucao;
+    const limpar = function () {
+      if (incrementalEmCurso === execucao) incrementalEmCurso = null;
+    };
+    execucao.then(limpar, limpar);
+    return execucao;
+  }
+
+  async function executarReconciliacaoAgora(opcoes) {
     const opt = opcoes || {};
     const inicio = now();
     const budgetMs = Number(opt.budgetMs) > 0 ? Number(opt.budgetMs) : budgetReconcile;
@@ -620,10 +670,37 @@ function criarSincronizador(deps) {
     if (varreduraCompleta && erros === 0 && typeof store.listarChamados === 'function' && typeof store.removerConversas === 'function') {
       try {
         const chamados = await store.listarChamados(carga);
-        const remover = (chamados || []).filter(function (ch) { return !idsVistos.has(String(ch)); });
-        if (remover.length) {
+        const ausentes = [];
+        (chamados || []).forEach(function (ch) {
+          const n = inteiroPositivo(ch);
+          if (n && !idsVistos.has(String(n))) ausentes.push(n);
+        });
+        const remover = [];
+        // A listagem é paginada e ordenada por last_activity_at_desc: uma
+        // conversa ativa pode mudar de página durante a varredura e não
+        // aparecer em idsVistos. Antes de apagar, revalida no Chatwoot.
+        for (const idAusente of ausentes) {
+          try {
+            await chatwoot.obterConversa(idAusente);
+            log('warn', 'Worker CISU: chamado ' + idAusente + ' não apareceu na listagem, mas ainda existe no Chatwoot; não será removido.');
+          } catch (err) {
+            if (erroAusente(err)) {
+              remover.push(idAusente);
+            } else {
+              erros++;
+              falhas.push({
+                id: idAusente,
+                mensagem: 'revalidação de conversa ausente: ' + (err && err.message ? err.message : String(err))
+              });
+              log('warn', 'Worker CISU: falha ao revalidar conversa ausente ' + idAusente + ': ' + (err && err.message ? err.message : String(err)));
+            }
+          }
+        }
+        // Guarda conservadora: qualquer erro na revalidação impede remover.
+        if (remover.length && erros === 0) {
           const r = await store.removerConversas(carga, remover);
-          removidos = (r && Number(r.removidos)) || remover.length;
+          const totalRemovidos = r && r.removidos !== undefined && r.removidos !== null ? Number(r.removidos) : NaN;
+          removidos = Number.isFinite(totalRemovidos) ? totalRemovidos : remover.length;
           alterou = true;
         }
       } catch (err) {
@@ -686,9 +763,16 @@ function criarSincronizador(deps) {
 
     if (alterou) await tocarSeguro(agora);
 
+    let sufixo = '';
+    if (status === 'parcial') {
+      sufixo = ' Execução parcial (' + motivo + ')' +
+        (varreduraCompleta ? '; remoções de conversas ausentes não aplicadas' : '') + '.';
+    } else if (status === 'erro') {
+      sufixo = ' Execução com erro (' + motivo + ')' +
+        (varreduraCompleta ? '; remoções de conversas ausentes não aplicadas' : '') + '.';
+    }
     const mensagem = 'Reconciliação: ' + totalAvaliados + ' conversa(s) verificada(s), ' +
-      atualizados + ' atualizada(s), ' + removidos + ' removida(s), ' + erros + ' erro(s).' +
-      (!varreduraCompleta ? ' Execução parcial (' + motivo + ').' : '');
+      atualizados + ' atualizada(s), ' + removidos + ' removida(s), ' + erros + ' erro(s).' + sufixo;
     await registrarSeguro('reconciliacao_chatwoot', status, inicio, mensagem, {
       carga: carga,
       paginas: paginas,
@@ -703,6 +787,17 @@ function criarSincronizador(deps) {
     });
     resultado.mensagem = mensagem;
     return resultado;
+  }
+
+  function executarReconciliacao(opcoes) {
+    if (reconciliacaoEmCurso) return reconciliacaoEmCurso;
+    const execucao = executarReconciliacaoAgora(opcoes);
+    reconciliacaoEmCurso = execucao;
+    const limpar = function () {
+      if (reconciliacaoEmCurso === execucao) reconciliacaoEmCurso = null;
+    };
+    execucao.then(limpar, limpar);
+    return execucao;
   }
 
   function conversaDoPayload(info, payload) {

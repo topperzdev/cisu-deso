@@ -116,10 +116,96 @@ async function grupoChaveJwt() {
   assert.strictEqual(get.init.body, undefined);
 }
 
+async function grupoRemoverConversasRpc() {
+  const chamadas = [];
+  const fetchImpl = async function (url, init) {
+    chamadas.push({ url: url, init: init });
+    if (url.indexOf('/rpc/cisu_remover_conversas') !== -1) return resposta('2');
+    return resposta('');
+  };
+  const http = criarHttp({ fetchImpl: fetchImpl, retries: 0, sleepImpl: async function () {} });
+  const store = criarStore({
+    supabaseUrl: 'https://exemplo.supabase.co',
+    supabaseKey: 'sb_secret_teste'
+  }, http, { logger: { info() {}, warn() {}, error() {} } });
+
+  const r = await store.removerConversas('carga-teste', [10, 20, 10, 'x', 0]);
+  assert.deepStrictEqual(r, { removidos: 2 });
+  assert.strictEqual(chamadas.length, 1);
+  assert.ok(chamadas[0].url.indexOf('/rpc/cisu_remover_conversas') !== -1);
+  assert.strictEqual(chamadas[0].init.method, 'POST');
+  assert.strictEqual(cabecalho(chamadas[0].init.headers, 'Content-Type'), 'application/json');
+  assert.deepStrictEqual(JSON.parse(chamadas[0].init.body), { p_carga: 'carga-teste', p_ids: [10, 20] });
+
+  const vazio = await store.removerConversas('carga-teste', []);
+  assert.deepStrictEqual(vazio, { removidos: 0 });
+  assert.strictEqual(chamadas.length, 1);
+}
+
+async function grupoRemoverConversasFallback() {
+  const cenarios = [
+    { nome: '404', status: 404, corpo: '{"message":"not found"}' },
+    { nome: '400', status: 400, corpo: '{"code":"PGRST202","message":"Could not find the function public.cisu_remover_conversas(p_carga, p_ids) in the schema cache"}' }
+  ];
+  for (const cenario of cenarios) {
+    const chamadas = [];
+    const logs = [];
+    const fetchImpl = async function (url, init) {
+      chamadas.push({ url: url, init: init });
+      if (url.indexOf('/rpc/cisu_remover_conversas') !== -1) return resposta(cenario.corpo, cenario.status);
+      return resposta('');
+    };
+    const http = criarHttp({ fetchImpl: fetchImpl, retries: 0, sleepImpl: async function () {} });
+    const store = criarStore({
+      supabaseUrl: 'https://exemplo.supabase.co',
+      supabaseKey: 'sb_secret_teste'
+    }, http, { logger: { info() {}, warn: function (m) { logs.push(String(m)); }, error() {} } });
+
+    const r = await store.removerConversas('carga-teste', [10, 20, 10]);
+    assert.deepStrictEqual(r, { removidos: 2 }, cenario.nome);
+    assert.strictEqual(chamadas.length, 4, cenario.nome + ': 1 RPC + 3 DELETEs');
+    assert.ok(chamadas[0].url.indexOf('/rpc/cisu_remover_conversas') !== -1);
+    assert.strictEqual(chamadas[0].init.method, 'POST');
+    assert.deepStrictEqual(JSON.parse(chamadas[0].init.body), { p_carga: 'carga-teste', p_ids: [10, 20] });
+    const deletes = chamadas.slice(1);
+    assert.ok(deletes.every(function (c) { return c.init.method === 'DELETE'; }));
+    assert.ok(deletes[0].url.indexOf('cisu_padrao_linhas') !== -1);
+    assert.ok(deletes[0].url.indexOf('chamado=in.(10,20)') !== -1);
+    assert.ok(deletes[1].url.indexOf('cisu_chatwoot_objetos') !== -1);
+    assert.ok(deletes[1].url.indexOf('tipo=eq.conversa') !== -1);
+    assert.ok(deletes[1].url.indexOf('id=in.(10,20)') !== -1);
+    assert.ok(deletes[2].url.indexOf('tipo=eq.mensagem') !== -1);
+    assert.ok(deletes[2].url.indexOf('conversa_id=in.(10,20)') !== -1);
+    assert.ok(logs.some(function (m) { return m.indexOf('cisu_remover_conversas') !== -1; }));
+  }
+}
+
+async function grupoRemoverConversasErroNaoFallback() {
+  const chamadas = [];
+  const fetchImpl = async function (url, init) {
+    chamadas.push({ url: url, init: init });
+    if (url.indexOf('/rpc/cisu_remover_conversas') !== -1) return resposta('{"message":"falha interna"}', 500);
+    return resposta('');
+  };
+  const http = criarHttp({ fetchImpl: fetchImpl, retries: 0, sleepImpl: async function () {} });
+  const store = criarStore({
+    supabaseUrl: 'https://exemplo.supabase.co',
+    supabaseKey: 'sb_secret_teste'
+  }, http, { logger: { info() {}, warn() {}, error() {} } });
+
+  await assert.rejects(function () { return store.removerConversas('carga-teste', [10]); }, function (err) {
+    return Number(err && err.status) === 500;
+  });
+  assert.strictEqual(chamadas.length, 1, 'erro 5xx da RPC não deve cair no fallback de DELETEs');
+}
+
 (async function main() {
   await grupoEscritaJson();
   await grupoChaveJwt();
-  console.log('FASE 3 STORE HTTP: 2 grupos ALL PASSED');
+  await grupoRemoverConversasRpc();
+  await grupoRemoverConversasFallback();
+  await grupoRemoverConversasErroNaoFallback();
+  console.log('FASE 3 STORE HTTP: 5 grupos ALL PASSED');
 })().catch(function (err) {
   console.error(err && err.stack ? err.stack : err);
   process.exit(1);

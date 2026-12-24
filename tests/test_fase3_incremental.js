@@ -60,7 +60,7 @@ function novoClock() {
   return { agora: BASE * 1000 };
 }
 
-function novoSync(chatwoot, store, clock) {
+function novoSync(chatwoot, store, clock, logger) {
   return criarSincronizador({
     config: {
       incrementalOverlapSeconds: 120,
@@ -72,7 +72,7 @@ function novoSync(chatwoot, store, clock) {
     },
     chatwoot: chatwoot,
     store: store,
-    logger: criarLogger(),
+    logger: logger || criarLogger(),
     now: function () { return clock.agora; }
   });
 }
@@ -185,6 +185,7 @@ async function grupoIncrementalCursorSkip() {
   assert.strictEqual(store.estado.tocagens[0], BASE_ISO);
 
   const estado = await store.lerEstado('incremental');
+  assert.strictEqual(estado.carga, CARGA);
   assert.strictEqual(estado.cursor, BASE + 600);
   assert.strictEqual(estado.atualizado_em, BASE_ISO);
   assert.strictEqual(estado.ultima_execucao.status, 'ok');
@@ -210,7 +211,7 @@ async function grupoCursorSalvoPrevalece() {
   const clock = novoClock();
   const sync = novoSync(chatwoot, store, clock);
   const cursorSalvo = BASE + 5000;
-  await store.gravarEstado('incremental', { cursor: cursorSalvo });
+  await store.gravarEstado('incremental', { carga: CARGA, cursor: cursorSalvo });
 
   // 111 está dentro da janela de overlap do cursor salvo (cursor - 60 s);
   // 112 está antes do limite (cursor - 120 s). Se o worker ignorasse o estado
@@ -413,7 +414,9 @@ async function grupoReconciliacaoCompleta() {
   assert.strictEqual(res.removidos, 1);
   assert.strictEqual(res.paginas, 2);
 
-  assert.deepStrictEqual(chatwoot.estado.conversasPedidas, [402, 404]);
+  // 402 e 404 buscaram detalhe na varredura; 403 foi revalidada no Chatwoot
+  // (404) antes de ser removida.
+  assert.deepStrictEqual(chatwoot.estado.conversasPedidas, [402, 404, 403]);
   assert.strictEqual(store.estado.chamadas.salvarLinha, 2);
   assert.deepStrictEqual(store.linha(401).dados, { stub: true });
   assert.strictEqual(store.linha(402).dados.protocolo, '#402');
@@ -526,6 +529,322 @@ async function grupoReconciliacaoErroListagemNaoRemove() {
   assert.strictEqual(store.execucoesDe('reconciliacao_chatwoot')[0].status, 'erro');
 }
 
+async function grupoReconciliacaoNaoRemoveConversaQueExiste() {
+  const chatwoot = criarFakeChatwoot();
+  const store = criarFakeStore({ publicacao: publicacaoBase() });
+  const clock = novoClock();
+  const logger = criarLogger();
+  const sync = novoSync(chatwoot, store, clock, logger);
+
+  // 601 aparece na listagem e está sem mudanças (revisão igual).
+  chatwoot.estado.conversas = [resumo(601, BASE + 100)];
+  store.definirLinha({
+    carga: CARGA, chamado: 601, dados: { stub: true },
+    revisao: revisaoDe(resumo(601, BASE + 100)),
+    cabecalho: null, lido_em: iso(BASE - 10)
+  });
+
+  // 602 está salva no Supabase, mas não apareceu nesta listagem (só saiu da
+  // página durante a varredura). Continua existindo no Chatwoot.
+  chatwoot.definirDetalhe(602, detalhe(602, BASE - 100));
+  store.definirLinha({
+    carga: CARGA, chamado: 602, dados: { stub: true },
+    revisao: 'antiga/velha', cabecalho: null, lido_em: iso(BASE - 10)
+  });
+  store.definirObjeto('conversa', 602, { id: 602 }, 602);
+  store.definirObjeto('mensagem', 557, { id: 557, content: 'mensagem' }, 602);
+
+  const res = await sync.executarReconciliacao();
+
+  assert.strictEqual(res.ok, true);
+  assert.strictEqual(res.status, 'ok');
+  assert.strictEqual(res.completo, true);
+  assert.strictEqual(res.total, 1);
+  assert.strictEqual(res.ignorados, 1);
+  assert.strictEqual(res.erros, 0);
+  assert.strictEqual(res.removidos, 0);
+  assert.deepStrictEqual(res.falhas, []);
+  assert.deepStrictEqual(chatwoot.estado.conversasPedidas, [602]);
+  assert.ok(store.linha(602), 'conversa existente no Chatwoot não pode ser removida');
+  assert.strictEqual(store.linha(602).revisao, 'antiga/velha');
+  assert.ok(store.objeto('conversa', 602));
+  assert.ok(store.objeto('mensagem', 557));
+  assert.deepStrictEqual(store.estado.removidos, []);
+  assert.ok(logger.linhas.some(l => l.nivel === 'warn' && l.msg.indexOf('602') !== -1),
+    'deve registrar aviso da conversa mantida');
+
+  const estado = await store.lerEstado('reconciliacao');
+  assert.strictEqual(estado.status, 'ok');
+  assert.strictEqual(estado.completo, true);
+  assert.strictEqual(estado.erros, 0);
+  assert.strictEqual(estado.removidos, 0);
+}
+
+async function grupoReconciliacaoErroRevalidacaoNaoRemove() {
+  const chatwoot = criarFakeChatwoot();
+  const store = criarFakeStore({ publicacao: publicacaoBase() });
+  const clock = novoClock();
+  const sync = novoSync(chatwoot, store, clock);
+
+  chatwoot.estado.conversas = [resumo(701, BASE + 100)];
+  store.definirLinha({
+    carga: CARGA, chamado: 701, dados: { stub: true },
+    revisao: revisaoDe(resumo(701, BASE + 100)),
+    cabecalho: null, lido_em: iso(BASE - 10)
+  });
+  // 702 não existe mais no Chatwoot (404 => poderia ser removida).
+  store.definirLinha({
+    carga: CARGA, chamado: 702, dados: { stub: true },
+    revisao: 'velha/velha', cabecalho: null, lido_em: iso(BASE - 10)
+  });
+  // 703 falha com erro genérico (não-404) na revalidação: impede qualquer remoção.
+  store.definirLinha({
+    carga: CARGA, chamado: 703, dados: { stub: true },
+    revisao: 'velha/velha', cabecalho: null, lido_em: iso(BASE - 10)
+  });
+  chatwoot.estado.erros.obterConversa.add(703);
+
+  const res = await sync.executarReconciliacao();
+
+  assert.strictEqual(res.ok, true);
+  assert.strictEqual(res.status, 'parcial');
+  assert.strictEqual(res.completo, false);
+  assert.strictEqual(res.ignorados, 1);
+  assert.strictEqual(res.erros, 1);
+  assert.strictEqual(res.removidos, 0);
+  assert.strictEqual(res.falhas.length, 1);
+  assert.strictEqual(res.falhas[0].id, 703);
+  assert.ok(/simulada/.test(res.falhas[0].mensagem));
+  assert.deepStrictEqual(chatwoot.estado.conversasPedidas, [702, 703]);
+  assert.ok(store.linha(702), '404 confirmado não pode ser removido se houve erro na revalidação');
+  assert.ok(store.linha(703));
+  assert.deepStrictEqual(store.estado.removidos, []);
+  assert.ok(res.mensagem.indexOf('parcial') !== -1);
+
+  const estado = await store.lerEstado('reconciliacao');
+  assert.strictEqual(estado.status, 'parcial');
+  assert.strictEqual(estado.completo, false);
+  assert.strictEqual(estado.erros, 1);
+  assert.strictEqual(estado.removidos, 0);
+  assert.ok(store.execucoesDe('reconciliacao_chatwoot')[0].mensagem.indexOf('parcial') !== -1);
+}
+
+async function grupoCursorResetaQuandoCargaMuda() {
+  const chatwoot = criarFakeChatwoot();
+  const store = criarFakeStore({ publicacao: publicacaoBase() });
+  const clock = novoClock();
+  const sync = novoSync(chatwoot, store, clock);
+
+  const cursorAntigo = BASE + 5000;
+  await store.gravarEstado('incremental', { carga: 'carga-anterior', cursor: cursorAntigo });
+
+  // Com o cursor antigo (limite BASE+4880), 121 ficaria abaixo do limite.
+  // Como a carga publicada mudou, o cursor reinicia em BASE.
+  chatwoot.estado.conversas = [
+    resumo(121, BASE + 300),
+    resumo(120, BASE - 500)
+  ];
+  chatwoot.definirDetalhe(121, detalhe(121, BASE + 300));
+
+  const res = await sync.executarIncremental();
+
+  assert.strictEqual(res.ok, true);
+  assert.strictEqual(res.status, 'ok');
+  assert.strictEqual(res.carga, CARGA);
+  assert.strictEqual(res.cursor_anterior, BASE);
+  assert.strictEqual(res.limite, BASE - 120);
+  assert.strictEqual(res.processados, 1);
+  assert.strictEqual(res.atualizados, 1);
+  assert.strictEqual(res.cursor, BASE + 300);
+  assert.strictEqual(res.motivo, 'limite_cursor');
+  assert.deepStrictEqual(chatwoot.estado.conversasPedidas, [121]);
+  assert.ok(store.linha(121));
+  assert.strictEqual(store.linha(120), null);
+
+  const estado = await store.lerEstado('incremental');
+  assert.strictEqual(estado.carga, CARGA);
+  assert.strictEqual(estado.cursor, BASE + 300);
+
+  // Estado legado sem o campo carga também não reaproveita o cursor.
+  const chatwoot2 = criarFakeChatwoot();
+  const store2 = criarFakeStore({ publicacao: publicacaoBase() });
+  const sync2 = novoSync(chatwoot2, store2, novoClock());
+  await store2.gravarEstado('incremental', { cursor: cursorAntigo });
+  chatwoot2.estado.conversas = [resumo(122, BASE + 200)];
+  chatwoot2.definirDetalhe(122, detalhe(122, BASE + 200));
+
+  const res2 = await sync2.executarIncremental();
+  assert.strictEqual(res2.cursor_anterior, BASE);
+  assert.strictEqual(res2.atualizados, 1);
+  assert.strictEqual((await store2.lerEstado('incremental')).carga, CARGA);
+}
+
+async function grupoNovasMensagensPaginaDe20() {
+  const chatwoot = criarFakeChatwoot({ limiteAfter: 20 });
+  const store = criarFakeStore({ publicacao: publicacaoBase() });
+  const clock = novoClock();
+  const sync = novoSync(chatwoot, store, clock);
+
+  chatwoot.estado.conversas = [resumo(801, BASE + 100)];
+  chatwoot.definirDetalhe(801, detalhe(801, BASE + 100));
+  const mensagens = [];
+  for (let i = 1; i <= 47; i++) {
+    mensagens.push({ id: 5000 + i, content: 'mensagem nova ' + i, created_at: BASE + i });
+  }
+  chatwoot.definirMensagens(801, mensagens);
+  store.definirLinha({
+    carga: CARGA, chamado: 801, dados: { stub: true },
+    revisao: 'antiga/velha', cabecalho: { titulo: 'Antigo', resumo: 'Resumo antigo' },
+    lido_em: iso(BASE - 10)
+  });
+  store.definirObjeto('mensagem', 5000, { id: 5000, content: 'mensagem antiga' }, 801);
+
+  const res = await sync.executarIncremental();
+
+  assert.strictEqual(res.status, 'ok');
+  assert.strictEqual(res.atualizados, 1);
+  assert.strictEqual(res.erros, 0);
+  assert.strictEqual(store.linha(801).revisao, revisaoDe(detalhe(801, BASE + 100)));
+  assert.deepStrictEqual(chatwoot.estado.mensagensPedidas, [
+    { id: 801, after: 5000, before: 0 },
+    { id: 801, after: 5020, before: 0 },
+    { id: 801, after: 5040, before: 0 }
+  ]);
+  const salvas = store.objetosDe('mensagem').filter(o => Number(o.conversa_id) === 801);
+  assert.strictEqual(salvas.length, 48);
+  for (let i = 1; i <= 47; i++) {
+    assert.ok(store.objeto('mensagem', 5000 + i), 'mensagem ' + (5000 + i) + ' deveria ter sido salva');
+  }
+}
+
+async function grupoIncrementalCoalescido() {
+  const chatwoot = criarFakeChatwoot();
+  const store = criarFakeStore({ publicacao: publicacaoBase() });
+  const clock = novoClock();
+  const sync = novoSync(chatwoot, store, clock);
+
+  const originalListar = chatwoot.listarConversas;
+  let liberar;
+  const bloqueio = new Promise(function (resolve) { liberar = resolve; });
+  let chegouListagem;
+  const listagemIniciada = new Promise(function (resolve) { chegouListagem = resolve; });
+  let bloquear = true;
+  let tentativas = 0;
+  chatwoot.listarConversas = async function (pagina) {
+    tentativas++;
+    if (bloquear) {
+      bloquear = false;
+      chegouListagem();
+      await bloqueio;
+    }
+    return originalListar(pagina);
+  };
+
+  const p1 = sync.executarIncremental();
+  const p2 = sync.executarIncremental();
+  assert.strictEqual(p2, p1, 'chamada concorrente deve reutilizar a mesma execução');
+  await listagemIniciada;
+  assert.strictEqual(tentativas, 1);
+  liberar();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.strictEqual(r1, r2);
+  assert.strictEqual(r1.status, 'ok');
+  assert.strictEqual(r1.completo, true);
+  assert.strictEqual(chatwoot.estado.chamadas.listarConversas, 1, 'listagem não pode ser duplicada');
+  assert.strictEqual((await store.lerEstado('incremental')).carga, CARGA);
+
+  // Após concluir, o estado é limpo e uma nova chamada executa normalmente.
+  const r3 = await sync.executarIncremental();
+  assert.notStrictEqual(r3, r1);
+  assert.strictEqual(r3.status, 'ok');
+  assert.strictEqual(chatwoot.estado.chamadas.listarConversas, 2);
+}
+
+async function grupoReconciliacaoCoalescida() {
+  const chatwoot = criarFakeChatwoot();
+  const store = criarFakeStore({ publicacao: publicacaoBase() });
+  const sync = novoSync(chatwoot, store, novoClock());
+
+  const originalListar = chatwoot.listarConversas;
+  let liberar;
+  const bloqueio = new Promise(function (resolve) { liberar = resolve; });
+  let chegouListagem;
+  const listagemIniciada = new Promise(function (resolve) { chegouListagem = resolve; });
+  let bloquear = true;
+  let tentativas = 0;
+  chatwoot.listarConversas = async function (pagina) {
+    tentativas++;
+    if (bloquear) {
+      bloquear = false;
+      chegouListagem();
+      await bloqueio;
+    }
+    return originalListar(pagina);
+  };
+
+  const p1 = sync.executarReconciliacao();
+  const p2 = sync.executarReconciliacao();
+  assert.strictEqual(p2, p1, 'reconciliação concorrente deve reutilizar a mesma execução');
+  await listagemIniciada;
+  assert.strictEqual(tentativas, 1);
+  liberar();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.strictEqual(r1, r2);
+  assert.strictEqual(r1.status, 'ok');
+  assert.strictEqual(chatwoot.estado.chamadas.listarConversas, 1);
+  assert.strictEqual(store.execucoesDe('reconciliacao_chatwoot').length, 1);
+
+  const r3 = await sync.executarReconciliacao();
+  assert.notStrictEqual(r3, r1);
+  assert.strictEqual(chatwoot.estado.chamadas.listarConversas, 2);
+}
+
+async function grupoSincronizacaoSerializadaPorConversa() {
+  const chatwoot = criarFakeChatwoot();
+  const store = criarFakeStore({ publicacao: publicacaoBase() });
+  const sync = novoSync(chatwoot, store, novoClock());
+
+  chatwoot.definirDetalhe(951, detalhe(951, BASE + 100));
+  chatwoot.definirMensagens(951, [
+    { id: 1, content: '> Titulo: Concorrente\n> Unidade: ETA BOQUIM\n\nResumo', created_at: BASE - 100 }
+  ]);
+
+  const originalObter = chatwoot.obterConversa;
+  let ativos = 0;
+  let maxAtivos = 0;
+  let total = 0;
+  chatwoot.obterConversa = async function (id) {
+    total++;
+    ativos++;
+    if (ativos > maxAtivos) maxAtivos = ativos;
+    try {
+      await new Promise(function (resolve) { setImmediate(resolve); });
+      return await originalObter(id);
+    } finally {
+      ativos--;
+    }
+  };
+
+  const resultados = await Promise.all([
+    sync.sincronizarConversa(951, { motivo: 'teste' }),
+    sync.sincronizarConversa(951, { motivo: 'teste' })
+  ]);
+
+  assert.strictEqual(maxAtivos, 1, 'sincronizações da mesma conversa não podem rodar em paralelo');
+  assert.strictEqual(total, 2);
+  assert.strictEqual(resultados[0].atualizado, true);
+  assert.strictEqual(resultados[1].ignorado, true);
+  assert.strictEqual(store.estado.chamadas.salvarConversa, 1);
+  assert.strictEqual(store.estado.chamadas.salvarLinha, 1);
+  assert.ok(store.linha(951));
+
+  // Fila limpa após o término: uma terceira chamada não fica presa.
+  const terceira = await sync.sincronizarConversa(951, { motivo: 'teste' });
+  assert.strictEqual(terceira.ignorado, true);
+  assert.strictEqual(total, 3);
+  assert.strictEqual(maxAtivos, 1);
+}
+
 async function grupoProjecaoParidade() {
   assert.strictEqual(PADRAO_COLUNAS_CHATWOOT.length, 27);
   assert.strictEqual(PADRAO_COLUNAS_CHATWOOT.some(function (c) { return c.campo === 'pe_afetado'; }), false);
@@ -631,6 +950,13 @@ async function grupoProjecaoParidade() {
     ['reconciliacaoCompleta', grupoReconciliacaoCompleta],
     ['reconciliacaoParcialNaoRemove', grupoReconciliacaoParcialNaoRemove],
     ['reconciliacaoErroListagemNaoRemove', grupoReconciliacaoErroListagemNaoRemove],
+    ['reconciliacaoNaoRemoveConversaQueExiste', grupoReconciliacaoNaoRemoveConversaQueExiste],
+    ['reconciliacaoErroRevalidacaoNaoRemove', grupoReconciliacaoErroRevalidacaoNaoRemove],
+    ['cursorResetaQuandoCargaMuda', grupoCursorResetaQuandoCargaMuda],
+    ['novasMensagensPaginaDe20', grupoNovasMensagensPaginaDe20],
+    ['incrementalCoalescido', grupoIncrementalCoalescido],
+    ['reconciliacaoCoalescida', grupoReconciliacaoCoalescida],
+    ['sincronizacaoSerializadaPorConversa', grupoSincronizacaoSerializadaPorConversa],
     ['projecaoParidade', grupoProjecaoParidade]
   ];
   for (const [nome, fn] of grupos) {

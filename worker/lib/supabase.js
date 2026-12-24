@@ -308,14 +308,51 @@ function criarStore(config, http, deps) {
       if (n && !vistos.has(n)) { vistos.add(n); unicos.push(n); }
     });
     if (!unicos.length) return { removidos: 0 };
-    for (const lote of emLotes(unicos, 100)) {
-      const lista = lote.join(',');
-      await api('cisu_padrao_linhas?carga=eq.' + enc(carga) + '&chamado=in.(' + lista + ')',
-        { method: 'DELETE', prefer: 'return=minimal' });
-      await api('cisu_chatwoot_objetos?carga=eq.' + enc(carga) + '&tipo=eq.conversa&id=in.(' + lista + ')',
-        { method: 'DELETE', prefer: 'return=minimal' });
-      await api('cisu_chatwoot_objetos?carga=eq.' + enc(carga) + '&tipo=eq.mensagem&conversa_id=in.(' + lista + ')',
-        { method: 'DELETE', prefer: 'return=minimal' });
+
+    let usarFallback = false;
+    try {
+      const resp = await api('rpc/cisu_remover_conversas', {
+        method: 'POST',
+        body: { p_carga: carga, p_ids: unicos }
+      });
+      let valor = NaN;
+      if (Array.isArray(resp)) {
+        if (resp.length) {
+          const primeiro = resp[0];
+          valor = (primeiro && typeof primeiro === 'object')
+            ? (primeiro.cisu_remover_conversas !== undefined ? primeiro.cisu_remover_conversas : Object.values(primeiro)[0])
+            : primeiro;
+        }
+      } else if (resp && typeof resp === 'object') {
+        valor = resp.cisu_remover_conversas;
+      } else if (resp !== null && resp !== undefined && resp !== '') {
+        valor = resp;
+      }
+      const n = Number(valor);
+      if (valor !== null && valor !== undefined && valor !== '' && Number.isFinite(n) && n >= 0) {
+        return { removidos: Math.floor(n) };
+      }
+      logSeguro(logger, 'warn', 'Worker CISU: resposta inesperada da RPC cisu_remover_conversas; usando remoção com DELETEs.');
+      usarFallback = true;
+    } catch (err) {
+      const status = Number(err && (err.status || err.httpStatus)) || 0;
+      // 404 = função inexistente; 400 = erro de schema/PostgREST (ex.: PGRST202,
+      // função/assinatura não encontrada no schema cache).
+      if (status !== 404 && status !== 400) throw err;
+      logSeguro(logger, 'warn', 'Worker CISU: RPC cisu_remover_conversas indisponível (HTTP ' + status + '); usando remoção com 3 DELETEs. Execute o consulta_padrao.sql atualizado.');
+      usarFallback = true;
+    }
+
+    if (usarFallback) {
+      for (const lote of emLotes(unicos, 100)) {
+        const lista = lote.join(',');
+        await api('cisu_padrao_linhas?carga=eq.' + enc(carga) + '&chamado=in.(' + lista + ')',
+          { method: 'DELETE', prefer: 'return=minimal' });
+        await api('cisu_chatwoot_objetos?carga=eq.' + enc(carga) + '&tipo=eq.conversa&id=in.(' + lista + ')',
+          { method: 'DELETE', prefer: 'return=minimal' });
+        await api('cisu_chatwoot_objetos?carga=eq.' + enc(carga) + '&tipo=eq.mensagem&conversa_id=in.(' + lista + ')',
+          { method: 'DELETE', prefer: 'return=minimal' });
+      }
     }
     return { removidos: unicos.length };
   }
