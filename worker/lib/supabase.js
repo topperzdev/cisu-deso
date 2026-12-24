@@ -49,7 +49,12 @@ function criarStore(config, http, deps) {
     const opt = opcoes || {};
     const metodo = String(opt.method || 'GET').toUpperCase();
     const req = { method: metodo, headers: cabecalhos(opt.prefer) };
-    if (opt.body !== undefined) req.body = sanitizarJson(JSON.stringify(opt.body));
+    if (opt.body !== undefined) {
+      // Sem Content-Type explícito o fetch envia text/plain e o PostgREST
+      // recusa a gravação (PGRST102). Vale para tabelas e para RPCs.
+      req.headers['Content-Type'] = 'application/json';
+      req.body = sanitizarJson(JSON.stringify(opt.body));
+    }
     return http.requisitar(base + rota, req);
   }
 
