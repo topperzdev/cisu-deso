@@ -1782,6 +1782,22 @@
                 <div id="paineis-status" class="hidden rounded-xl border p-3 text-sm" role="status" aria-live="polite"></div>
 
                 <div id="paineis-conteudo" class="hidden space-y-6">
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                        <div class="mb-3">
+                            <h3 class="text-base font-bold text-slate-900">Ocorrências em execução</h3>
+                            <p class="text-xs text-slate-500 mt-0.5">Conversas abertas e chamados resolvidos com fechamento de CISU pendente. A coluna Chart mostra o identificador da conversa (<code>conversation_id</code>).</p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 mb-2 text-[11px] text-slate-600" aria-label="Legenda de alertas">
+                            <span class="paineis-badge paineis-badge-vermelho">CISU necessário</span>
+                            <span class="paineis-badge paineis-badge-roxa">Origem=Destino</span>
+                            <span class="paineis-badge paineis-badge-laranja">Não atribuído</span>
+                            <span class="paineis-badge paineis-badge-amarela">Programada</span>
+                            <span class="paineis-badge paineis-badge-verde">Normal</span>
+                        </div>
+                        <p class="text-[11px] text-slate-500 mb-3">Linhas vermelhas: pendência de CISU (abertura ou fechamento). Roxas: origem igual à equipe. Laranjas: sem equipe atribuída. Amarelas: ocorrência programada.</p>
+                        <div id="paineis-em-execucao" class="paineis-scroll overflow-auto border border-slate-200 rounded-xl"></div>
+                    </div>
+
                     <div>
                         <div class="mb-3">
                             <h3 class="text-base font-bold text-slate-900">DMP — Duração Média de Parada</h3>
@@ -1851,21 +1867,6 @@
                         </div>
                     </div>
 
-                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
-                        <div class="mb-3">
-                            <h3 class="text-base font-bold text-slate-900">Ocorrências em execução</h3>
-                            <p class="text-xs text-slate-500 mt-0.5">Conversas abertas e chamados resolvidos com fechamento de CISU pendente. A coluna Chart mostra o identificador da conversa (<code>conversation_id</code>).</p>
-                        </div>
-                        <div class="flex flex-wrap items-center gap-2 mb-2 text-[11px] text-slate-600" aria-label="Legenda de alertas">
-                            <span class="paineis-badge paineis-badge-vermelho">CISU necessário</span>
-                            <span class="paineis-badge paineis-badge-roxa">Origem=Destino</span>
-                            <span class="paineis-badge paineis-badge-laranja">Não atribuído</span>
-                            <span class="paineis-badge paineis-badge-amarela">Programada</span>
-                            <span class="paineis-badge paineis-badge-verde">Normal</span>
-                        </div>
-                        <p class="text-[11px] text-slate-500 mb-3">Linhas vermelhas: pendência de CISU (abertura ou fechamento). Roxas: origem igual à equipe. Laranjas: sem equipe atribuída. Amarelas: ocorrência programada.</p>
-                        <div id="paineis-em-execucao" class="paineis-scroll overflow-auto border border-slate-200 rounded-xl"></div>
-                    </div>
                 </div>
             </div>
         </section>

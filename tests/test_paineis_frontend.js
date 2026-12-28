@@ -277,6 +277,17 @@ check('IDs dos filtros, botão e containers únicos e presentes na seção', () 
     assert.ok(secaoPaineis.includes('base por data de criação/conclusão'), 'título da base de criação/conclusão');
 });
 
+check('Ocorrências em execução é o primeiro painel dentro de paineis-conteudo', () => {
+    const inicioConteudo = secaoPaineis.indexOf('id="paineis-conteudo"');
+    const posExecucao = secaoPaineis.indexOf('id="paineis-em-execucao"');
+    const posDmp = secaoPaineis.indexOf('id="paineis-resumo"');
+    const posCriacao = secaoPaineis.indexOf('id="paineis-criacao"');
+    assert.ok(inicioConteudo > -1 && posExecucao > inicioConteudo, 'em execução dentro de paineis-conteudo');
+    assert.ok(posExecucao < posDmp, 'em execução deve vir antes dos cards DMP');
+    assert.ok(posExecucao < posCriacao, 'em execução deve vir antes da soma não programadas');
+    assert.ok(secaoPaineis.indexOf('Ocorrências em execução') > inicioConteudo, 'título dentro do conteúdo');
+});
+
 check('bloco JS: funções, contrato, prefixo e sem var/console.log', () => {
     const nomes = [
         'paineisEscapar', 'paineisDataHora', 'paineisDataBR', 'paineisDuracaoHMS',
