@@ -92,6 +92,14 @@ begin
         r.dados ->> 'last_activity_at',
         '^([12][0-9]{3}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01]))[T ]((?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9])(?:\.[0-9]+)?([Zz]|[+-](?:0[0-9]|1[0-5]):?[0-5][0-9])?$'
       ) as last_activity_at_match,
+      -- created_at: usado pelo painel 10 (SQL original filtra created_at via
+      -- $__timeFilter). A API atual envia epoch em segundos; versões antigas
+      -- enviam ISO 8601. Mesmo parse de updated_at no CTE conv_updated.
+      pg_catalog.btrim(r.dados ->> 'created_at') as created_at_txt,
+      pg_catalog.regexp_match(
+        r.dados ->> 'created_at',
+        '^([12][0-9]{3}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01]))[T ]((?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9])(?:\.[0-9]+)?([Zz]|[+-](?:0[0-9]|1[0-5]):?[0-5][0-9])?$'
+      ) as created_at_match,
       -- Equipe do chamado: a API do Chatwoot não expõe team_id no topo; a
       -- equipe vem em meta.team ({id,name,...}). Usa team_id de topo se for um
       -- inteiro positivo e cai para meta.team.id (mesma validação do worker,
@@ -221,6 +229,34 @@ begin
           end
       end as updated_at_parse_ts,
       case
+        when d.created_at_txt ~ '^[0-9]+(\.[0-9]+)?$' then
+          case
+            when d.created_at_txt::numeric between 1 and 99999999999
+              then pg_catalog.to_timestamp(d.created_at_txt::double precision)
+          end
+        when d.created_at_match is not null
+         and pg_catalog.to_char(
+               pg_catalog.to_date(d.created_at_match[1], 'YYYY-MM-DD'),
+               'YYYY-MM-DD'
+             ) = d.created_at_match[1]
+        then
+          case
+            when d.created_at_match[3] is not null then
+              (
+                d.created_at_match[1] || ' ' || d.created_at_match[2] || ' ' ||
+                case
+                  when d.created_at_match[3] in ('Z', 'z') then '+00:00'
+                  else pg_catalog.regexp_replace(
+                    d.created_at_match[3], '^([+-][0-9]{2}):?([0-9]{2})$', '\1:\2'
+                  )
+                end
+              )::timestamptz
+            else
+              ((d.created_at_match[1] || ' ' || d.created_at_match[2])::timestamp
+               at time zone 'America/Maceio')
+          end
+      end as created_at_parse_ts,
+      case
         when d.last_activity_at_txt ~ '^[0-9]+(\.[0-9]+)?$' then
           case
             when d.last_activity_at_txt::numeric between 1 and 99999999999
@@ -277,6 +313,8 @@ begin
       d.dt_ocorrencia,
       d.dt_conclusao,
       d.dt_retorno,
+      d.created_at_parse_ts as created_at_ts,
+      (d.created_at_parse_ts at time zone 'America/Maceio')::date as dt_criacao,
       (d.dt_ocorrencia + d.hora_ocorrencia_t) as inicio_ts,
       (d.dt_conclusao + d.hora_conclusao_t) as fim_ts,
       pg_catalog.lower(pg_catalog.btrim(coalesce(d.ocorrencia_programada, ''))) as programada_norm,
@@ -486,9 +524,9 @@ begin
     group by 1
   ),
 
-  -- ===== 04/09/10: base DMP não programada (filtro pelo período em data_conclusao) =====
-  -- Os três painéis compartilham as mesmas regras de negócio; o 10 usa
-  -- data_conclusao (higienizada) por decisão do projeto, no lugar de created_at.
+  -- ===== 04/06/08/09: base DMP não programada (filtro pelo período em data_conclusao) =====
+  -- Os painéis 04/09 (e o ranking por gerência 06/08) filtram por data_conclusao
+  -- higienizada; o painel 10 usa created_at, como no SQL original do Grafana.
   dmp_base as (
     select
       f.id,
@@ -551,7 +589,53 @@ begin
     ) as obj
     from dmp_agregado
   ),
-  -- 10: mesmos enquadrados, porém expressos em horas decimais (2 e 4 casas).
+  -- ===== 10: quantidade/soma de não programadas >4h, base por data de criação =====
+  -- Reproduz o SQL 10 original do Grafana, que filtra $__timeFilter(c.created_at)
+  -- (aqui created_at convertido para America/Maceio), com as mesmas regras
+  -- de negócio da base DMP (04/09).
+  criacao_base as (
+    select
+      f.id,
+      f.inicio_ts,
+      f.fim_ts
+    from conv_final f
+    where f.status_num = 1
+      and f.dt_criacao between p_inicio and p_fim
+      and f.programada_norm not in ('sim', 's', 'true', '1')
+      and f.cancelado_norm not in ('sim', 's', 'true', '1')
+      and f.tipo_contato_norm in ('operador', 'deso')
+      and f.tipo_ocorrencia_norm not in (
+        'dúvida/informação', 'duvida/informacao', 'duvida / informacao', 'dúvida / informação'
+      )
+      and (
+        f.tipo_ocorrencia_norm = 'parada'
+        or f.percentual_num > 0
+      )
+      and not (
+        coalesce(f.tipo_servico, '') ilike '%desabastecimento/instabilidade de energia%'
+        or coalesce(f.tipo_servico, '') ilike '%furto de cabos%'
+        or coalesce(f.tipo_servico, '') ilike '%qualidade do manancial%'
+        or coalesce(f.tipo_servico, '') ilike '%capta%o seca%'
+        or coalesce(f.tipo_servico, '') ilike '%lavagem de decantador%'
+        or coalesce(f.tipo_servico, '') ilike '%lavagem de filtro%'
+        or coalesce(f.tipo_servico, '') ilike '%recupera%o de n%vel%'
+      )
+  ),
+  criacao_duracao as (
+    select
+      extract(epoch from (
+        (b.fim_ts at time zone 'America/Maceio') - (b.inicio_ts at time zone 'America/Maceio')
+      ))::bigint as duracao_segundos
+    from criacao_base b
+    where b.inicio_ts is not null
+      and b.fim_ts is not null
+      and b.fim_ts >= b.inicio_ts
+  ),
+  criacao_enquadrados as (
+    select duracao_segundos
+    from criacao_duracao
+    where duracao_segundos > 14400
+  ),
   criacao_json as (
     select pg_catalog.jsonb_build_object(
       'qd002', pg_catalog.count(*),
@@ -567,7 +651,7 @@ begin
         else 0::numeric
       end
     ) as obj
-    from dmp_enquadrados
+    from criacao_enquadrados
   ),
 
   -- ===== 06/08: DMP por gerência (mapa de unidades do SQL 06) + GMEL =====

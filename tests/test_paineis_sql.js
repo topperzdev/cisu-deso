@@ -192,23 +192,35 @@ function grupoSnapshotEStatus() {
   // A API real do Chatwoot manda updated_at como epoch em segundos (número,
   // possivelmente decimal); ISO 8601 segue aceito para versões antigas. Quando
   // updated_at falta ou é inválido, cai para last_activity_at (epoch ou ISO).
+  // created_at (painel 10) usa exatamente o mesmo parse.
   contem(bLimpo, "pg_catalog.btrim(r.dados ->> 'updated_at') as updated_at_txt", 'updated_at');
   contem(bLimpo, "pg_catalog.btrim(r.dados ->> 'last_activity_at') as last_activity_at_txt", 'last_activity_at');
+  contem(bLimpo, "pg_catalog.btrim(r.dados ->> 'created_at') as created_at_txt", 'created_at');
   assert.ok(/pg_catalog\.regexp_match\s*\(\s*r\.dados\s*->>\s*'last_activity_at'/i.test(compacto),
     'last_activity_at ISO também é decomposto com regexp_match');
+  assert.ok(/pg_catalog\.regexp_match\s*\(\s*r\.dados\s*->>\s*'created_at'/i.test(compacto),
+    'created_at ISO também é decomposto com regexp_match');
   const bUpdated = compactar(blocoEntre(sql, 'conv_updated as (', 'conv as (', 'conv_updated'));
   contem(bUpdated, "when d.updated_at_txt ~ '^[0-9]+(\\.[0-9]+)?$' then", 'updated_at epoch');
   contem(bUpdated, 'pg_catalog.to_timestamp(d.updated_at_txt::double precision)', 'updated_at epoch');
+  contem(bUpdated, "when d.created_at_txt ~ '^[0-9]+(\\.[0-9]+)?$' then", 'created_at epoch');
+  contem(bUpdated, 'pg_catalog.to_timestamp(d.created_at_txt::double precision)', 'created_at epoch');
   contem(bUpdated, "when d.last_activity_at_txt ~ '^[0-9]+(\\.[0-9]+)?$' then", 'last_activity_at epoch');
   contem(bUpdated, 'pg_catalog.to_timestamp(d.last_activity_at_txt::double precision)', 'last_activity_at epoch');
-  assert.strictEqual(contar(bUpdated, '::numeric between 1 and 99999999999'), 2,
-    'epoch numérico deve ter guarda de faixa antes do to_timestamp');
+  assert.strictEqual(contar(bUpdated, '::numeric between 1 and 99999999999'), 3,
+    'epoch numérico deve ter guarda de faixa antes do to_timestamp (updated_at, created_at, last_activity_at)');
   assert.ok(/when\s+d\.updated_at_match\s+is\s+not\s+null/i.test(bUpdated),
     'branch ISO de updated_at preservado');
+  assert.ok(/when\s+d\.created_at_match\s+is\s+not\s+null/i.test(bUpdated),
+    'branch ISO de created_at');
+  assert.ok(/when\s+d\.created_at_match\[3\]\s+is\s+not\s+null\s+then/i.test(bUpdated),
+    'created_at com fuso usa o offset informado');
   assert.ok(/when\s+d\.last_activity_at_match\s+is\s+not\s+null/i.test(bUpdated),
     'branch ISO de last_activity_at');
   const bConv = compactar(blocoEntre(sql, 'conv as (', 'conv_full as (', 'conv'));
   contem(bConv, 'coalesce(d.updated_at_parse_ts, d.last_activity_parse_ts) as updated_at_ts', 'updated_at_ts');
+  contem(bConv, 'd.created_at_parse_ts as created_at_ts', 'created_at_ts');
+  contem(bConv, "(d.created_at_parse_ts at time zone 'America/Maceio')::date as dt_criacao", 'dt_criacao');
   contem(compacto, 'coalesce(f.updated_at_ts, pg_catalog.now())', 'atraso do painel 03');
   contem(bConv, 'from conv_updated d', 'conv');
 
@@ -222,13 +234,37 @@ function grupoSnapshotEStatus() {
   // Horas inválidas/ausentes caem em 00:00:00 (mesmo ELSE dos SQLs originais).
   contem(sql, "else '00:00:00'::time", 'migração');
   // Duração só quando fim >= início.
-  assert.ok(contar(compacto, 'b.fim_ts >= b.inicio_ts') === 2, 'durações inválidas (fim < início) ficam fora nos dois conjuntos DMP');
-  // O painel 10 foi padronizado por data_conclusao; created_at não é usado como filtro.
-  assert.ok(!/dados\s*->>\s*'created_at'/.test(sql), 'created_at não deve ser usado como filtro');
-  assert.ok(!/dados\s*->\s*'created_at'/.test(sql), 'created_at não deve ser usado como filtro');
-  assert.strictEqual(contar(sql, 'between p_inicio and p_fim'), 2,
-    'período aplica-se apenas aos painéis DMP (base comum e gerência), via dt_conclusao');
-  assert.ok(/f\.dt_conclusao\s+between\s+p_inicio\s+and\s+p_fim/i.test(sql), 'filtro de período por data_conclusao');
+  assert.ok(contar(compacto, 'b.fim_ts >= b.inicio_ts') === 3,
+    'durações inválidas (fim < início) ficam fora nos três conjuntos DMP (dmp, gerência, criação)');
+  // O painel 10 (SQL original do Grafana) filtra por created_at; 04/09/06/08 seguem por data_conclusao.
+  assert.strictEqual(contar(sql, 'between p_inicio and p_fim'), 3,
+    'período aplica-se a dmp_base (dt_conclusao), criacao_base (dt_criacao) e gerencia_base (dt_conclusao)');
+  assert.ok(/f\.dt_conclusao\s+between\s+p_inicio\s+and\s+p_fim/gi.test(sql), 'filtro de período por data_conclusao');
+  assert.strictEqual((compacto.match(/f\.dt_conclusao between p_inicio and p_fim/gi) || []).length, 2,
+    'dmp_base e gerencia_base continuam filtrando por dt_conclusao');
+  assert.ok(/f\.dt_criacao\s+between\s+p_inicio\s+and\s+p_fim/i.test(compacto),
+    'criacao_base (painel 10) filtra por data de criação');
+
+  // Base do painel 10: mesmas regras da base DMP, porém com filtro por dt_criacao.
+  const bCriacaoBase = compactar(blocoEntre(sql, 'criacao_base as (', 'criacao_duracao as (', 'criacao_base'));
+  contem(bCriacaoBase, 'and f.dt_criacao between p_inicio and p_fim', 'criacao_base');
+  assert.ok(!/dt_conclusao/i.test(bCriacaoBase), 'criacao_base não pode filtrar por dt_conclusao');
+  contem(bCriacaoBase, 'where f.status_num = 1', 'criacao_base');
+  contem(bCriacaoBase, "and f.programada_norm not in ('sim', 's', 'true', '1')", 'criacao_base');
+  contem(bCriacaoBase, "and f.cancelado_norm not in ('sim', 's', 'true', '1')", 'criacao_base');
+  contem(bCriacaoBase, "and f.tipo_contato_norm in ('operador', 'deso')", 'criacao_base');
+  contem(bCriacaoBase, "f.tipo_ocorrencia_norm = 'parada'", 'criacao_base');
+  contem(bCriacaoBase, 'f.percentual_num > 0', 'criacao_base');
+  const bCriacaoDuracao = compactar(blocoEntre(sql, 'criacao_duracao as (', 'criacao_enquadrados as (', 'criacao_duracao'));
+  contem(bCriacaoDuracao, 'from criacao_base b', 'criacao_duracao');
+  contem(bCriacaoDuracao, "at time zone 'America/Maceio'", 'criacao_duracao');
+  contem(bCriacaoDuracao, 'and b.fim_ts >= b.inicio_ts', 'criacao_duracao');
+  const bCriacaoEnq = compactar(blocoEntre(sql, 'criacao_enquadrados as (', 'criacao_json as (', 'criacao_enquadrados'));
+  contem(bCriacaoEnq, 'from criacao_duracao', 'criacao_enquadrados');
+  contem(bCriacaoEnq, 'where duracao_segundos > 14400', 'criacao_enquadrados');
+  const bCriacaoJson = compactar(blocoEntre(sql, 'criacao_json as (', 'gerencia_base as (', 'criacao_json'));
+  contem(bCriacaoJson, 'from criacao_enquadrados', 'criacao_json lê a base por criação');
+  assert.ok(!/from dmp_enquadrados/i.test(bCriacaoJson), 'criacao_json não pode ler dmp_enquadrados (base por conclusão)');
 }
 
 function grupoRegrasNegocio() {
@@ -258,8 +294,8 @@ function grupoRegrasNegocio() {
     assert.ok(contar(compacto, trecho) >= 2,
       'exclusão ILIKE ' + trecho + ' deve existir na base DMP e na base por gerência');
   });
-  assert.ok(contar(sql, 'coalesce(f.tipo_servico, \'\') ilike') === 14,
-    'devem existir exatamente as 7 exclusões ILIKE em cada uma das 2 bases DMP');
+  assert.ok(contar(sql, 'coalesce(f.tipo_servico, \'\') ilike') === 21,
+    'devem existir exatamente as 7 exclusões ILIKE em cada uma das 3 bases DMP (dmp, criação, gerência)');
 
   // Normalizações de flags e exclusões de tipo_ocorrencia/percentual.
   assert.ok(contar(compacto, "not in ('sim', 's', 'true', '1')") >= 6,
@@ -454,8 +490,8 @@ function grupoContratoJson() {
     "ocorrencias_abertas usa coalesce(nullif(trim(tipo),''), 'Não informado')");
 
   // Durações em segundos inteiros (bigint) para não vazar casas decimais no JSON.
-  assert.strictEqual(contar(compacto, '))::bigint as duracao_segundos'), 2,
-    'durações dos DMP em segundos inteiros (bigint)');
+  assert.strictEqual(contar(compacto, '))::bigint as duracao_segundos'), 3,
+    'durações dos DMP em segundos inteiros (bigint) nas três bases (dmp, criação, gerência)');
   assert.ok(!/\)\)::numeric as duracao_segundos/.test(compacto),
     'duração não deve ficar numeric com casas decimais');
 

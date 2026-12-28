@@ -159,7 +159,7 @@ const fixture = {
         { id: 13, conversation_id: '#13', tipo_ocorrencia: 'Parada', responsavel: 'DESO', tipo_servico: 'Manutenção', unidade_operacional: 'ETA V', hora_ocorrencia: '03:00', data_ocorrencia: '28/12/2026', data_retorno: null, hora_retorno: null, duracao_segundos: 0, maior_duracao_segundos: 7200, programada_flag: 0, cisu_alerta: 0, equipe: 'Equipe D' }
     ],
     soma_nao_programadas: { qd002: 5, qd003_segundos: 120000, dmp_segundos: 72274 },
-    soma_nao_programadas_criacao: { qd002: 5, qd003_horas: 33.33, dmp_horas: 6.666 }
+    soma_nao_programadas_criacao: { qd002: 3, qd003_horas: 33.33, dmp_horas: 6.666 }
 };
 
 let repGetCalls = [];
@@ -274,7 +274,8 @@ check('IDs dos filtros, botão e containers únicos e presentes na seção', () 
     assert.ok(secaoPaineis.includes('id="paineis-auto-atualizacao"') && secaoPaineis.includes('enquanto esta aba estiver aberta'), 'aviso de renovação na aba');
     assert.ok(secaoPaineis.includes('aproximado — derivado das conversas abertas do snapshot'), 'aviso de ocorrências abertas aproximado');
     assert.ok(secaoPaineis.includes('Ranking DMP por gerência'), 'título do ranking DMP');
-    assert.ok(secaoPaineis.includes('base por data de criação/conclusão'), 'título da base de criação/conclusão');
+    assert.ok(secaoPaineis.includes('base por data de criação'), 'título da base de criação');
+    assert.ok(secaoPaineis.includes('created_at'), 'subtítulo cita created_at (painel 10)');
 });
 
 check('Ocorrências em execução é o primeiro painel dentro de paineis-conteudo', () => {
@@ -373,6 +374,20 @@ check('helpers de duração e horas decimais', () => {
     assert.strictEqual(sandbox.paineisHorasDecimais(NaN, 2), '—');
 });
 
+check('Chart em execução sem sufixo de alerta (id; fallback remove ~C/~I/~P/~N)', () => {
+    assert.strictEqual(sandbox.paineisChartExecucao({ id: 11, conversation_id: '#11~N' }), '#11');
+    assert.strictEqual(sandbox.paineisChartExecucao({ id: '42', conversation_id: '#42~C' }), '#42');
+    assert.strictEqual(sandbox.paineisChartExecucao({ conversation_id: '#11~N' }), '#11');
+    assert.strictEqual(sandbox.paineisChartExecucao({ id: 0, conversation_id: '#13~P' }), '#13');
+    assert.strictEqual(sandbox.paineisChartExecucao({ id: '', conversation_id: '#13' }), '#13');
+    assert.strictEqual(sandbox.paineisChartExecucao({ id: 7.5, conversation_id: '#7~I' }), '#7');
+    assert.strictEqual(sandbox.paineisChartExecucao({ conversation_id: 'texto~I' }), 'texto');
+    assert.strictEqual(sandbox.paineisChartExecucao(null), '');
+    const bloco = extractFn(html, 'paineisRenderEmExecucao');
+    assert.ok(bloco.includes('paineisChartExecucao(o)'), 'render usa o helper de Chart');
+    assert.ok(!bloco.includes('o && o.conversation_id'), 'render não exibe conversation_id cru');
+});
+
 check('helpers de data, escape, período e responsabilidade', () => {
     assert.strictEqual(sandbox.paineisDataHora('2026-12-28T12:00:00Z'), '28/12/2026 09:00');
     assert.strictEqual(sandbox.paineisDataHora('2026-12-28T02:00:00Z'), '27/12/2026 23:00');
@@ -461,14 +476,23 @@ check('paineisRender desenha todos os painéis, cartões, tabelas e gráficos', 
     assert.ok(resumo.includes('QD002: 5') && resumo.includes('QD003: 33:20:00'), 'subtítulo com qd002/qd003');
     assert.ok(resumo.includes('Soma da Quantidade Não programadas &gt;04h'), 'card quantidade não programadas');
     assert.ok(resumo.includes('text-blue-700'), 'quantidade em azul');
+    assert.ok(/Soma da Quantidade Não programadas &gt;04h<\/p><p[^>]*text-blue-700">3<\/p>/.test(resumo),
+        'card quantidade usa soma_nao_programadas_criacao.qd002 (3), não soma_nao_programadas.qd002 (5)');
+    assert.ok(resumo.includes('base por data de criação'), 'subtítulo do card quantidade indica base por data de criação');
     assert.ok(resumo.includes('Soma da Duração Não Programadas &gt;06h'), 'card duração não programadas');
     assert.ok(resumo.includes('33:20'), 'soma da duração em HH:MM');
     assert.ok(resumo.includes('text-orange-600'), 'duração em laranja');
+    assert.ok(resumo.includes('data de conclusão'), 'card de duração indica base por data de conclusão');
     assert.ok(getEl('paineis-dmp-legenda').textContent.includes('Período: 01/01/2026 a 28/12/2026'), 'período nos painéis DMP');
+    assert.ok(getEl('paineis-dmp-legenda').textContent.includes('(data de conclusão).'), 'legenda DMP indica data de conclusão');
 
-    // Cards base criação/conclusão
+    // Cards base criação (painel 10)
     const criacao = getEl('paineis-criacao').innerHTML;
     assert.ok(criacao.includes('Soma não programadas (base do card)'), 'rótulo base do card');
+    assert.ok(/Soma não programadas \(base do card\) — QD002 &gt;4h<\/p><p[^>]*text-blue-700">3<\/p>/.test(criacao),
+        'card da base de criação exibe qd002=3');
+    assert.ok(criacao.includes('Base por data de criação'), 'subtítulo da base de criação');
+    assert.ok(getEl('paineis-criacao-periodo').textContent.includes('(data de criação).'), 'rótulo da base de criação indica data de criação');
     assert.ok(criacao.includes('QD002 &gt;4h'), 'QD002 >4h');
     assert.ok(criacao.includes('QD003 Horas &gt;6h'), 'QD003 Horas >6h');
     assert.ok(criacao.includes('33.33 h'), 'QD003 Horas com 2 casas e sufixo h');
@@ -518,19 +542,23 @@ check('paineisRender desenha todos os painéis, cartões, tabelas e gráficos', 
     ['Chart', 'Tipo Ocorrência', 'Responsável', 'Tipo Serviço', 'Unidade Operacional', 'Hora Oco', 'Data de Início', 'Data Retorno', 'Hora Ret.', 'Duração'].forEach(col => {
         assert.ok(exec.includes('>' + col + '<'), 'coluna: ' + col);
     });
-    assert.ok(exec.includes('#9~C') && exec.includes('#13'), 'conversation_id na coluna Chart');
-    const r9 = linhaDe(exec, '#9~C');
+    assert.ok(exec.includes('>#9<') && exec.includes('>#13<'), 'Chart exibe #id sem sufixo de alerta');
+    assert.ok(!/#\d+~[A-Za-z]/.test(exec), 'coluna Chart não pode conter sufixo ~C/~I/~P/~N');
+    assert.ok(!/conversation_id/.test(exec), 'coluna Chart não expõe conversation_id cru');
+    const r9 = linhaDe(exec, '>#9<');
     assert.ok(r9.includes('paineis-linha-vermelha') && r9.includes('CISU necessário'), 'alerta 1 vermelho CISU necessário');
     assert.ok(r9.includes('01:00:00'), 'duração formatada');
-    const r10 = linhaDe(exec, '#10~I');
+    const r10 = linhaDe(exec, '>#10<');
     assert.ok(r10.includes('paineis-linha-roxa') && r10.includes('Origem=Destino'), 'alerta 4 roxo Origem=Destino');
     assert.ok(r10.includes('Programada'), 'programada junto com alerta');
-    const r11 = linhaDe(exec, '#11~N');
+    const r11 = linhaDe(exec, '>#11<');
     assert.ok(r11.includes('paineis-linha-laranja') && r11.includes('Não atribuído'), 'alerta 3 laranja Não atribuído');
-    const r12 = linhaDe(exec, '#12~P');
+    assert.ok(!r11.includes('~'), 'linha não atribuída sem sufixo ~N visível');
+    const r12 = linhaDe(exec, '>#12<');
     assert.ok(r12.includes('paineis-linha-amarela') && r12.includes('Programada'), 'programada em amarelo');
     assert.ok(!r12.includes('paineis-badge-verde'), 'programada não recebe badge Normal');
-    const r13 = linhaDe(exec, '#13');
+    assert.ok(!r12.includes('~'), 'linha programada sem sufixo ~P visível');
+    const r13 = linhaDe(exec, '>#13<');
     assert.ok(!/paineis-linha-/.test(r13) && r13.includes('Normal'), 'linha normal sem cor de alerta');
     assert.ok(r13.includes('—'), 'retorno nulo vira —');
 
@@ -681,7 +709,7 @@ async function esperarCarregar() {
     assert.strictEqual(getEl('paineis-btn-atualizar').disabled, false, 'botão reabilitado após carga');
     assert.ok(getEl('paineis-status').classList.contains('bg-emerald-50'), 'status de sucesso');
     assert.ok(getEl('paineis-status').innerHTML.includes('Painéis atualizados'), 'texto de sucesso');
-    assert.ok(getEl('paineis-em-execucao').innerHTML.includes('#9~C'), 'dados renderizados após carga');
+    assert.ok(getEl('paineis-em-execucao').innerHTML.includes('>#9<'), 'dados renderizados após carga (Chart sem sufixo)');
     ok++;
     console.log('ok - paineisIniciar define datas padrão e carrega uma única vez');
 

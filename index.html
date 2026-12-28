@@ -1808,8 +1808,8 @@
 
                     <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
                         <div class="mb-3">
-                            <h3 class="text-base font-bold text-slate-900">Soma não programadas — base por data de criação/conclusão</h3>
-                            <p id="paineis-criacao-periodo" class="text-xs text-slate-500 mt-0.5">Horas decimais com 2 e 4 casas.</p>
+                            <h3 class="text-base font-bold text-slate-900">Soma não programadas — base por data de criação</h3>
+                            <p id="paineis-criacao-periodo" class="text-xs text-slate-500 mt-0.5">Painel 10 (SQL original por created_at): quantidade >4h, horas >6h e DMP em horas, base por data de criação.</p>
                         </div>
                         <div id="paineis-criacao" class="grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
                     </div>
@@ -5512,6 +5512,7 @@
             const d = dados || {};
             const dmp = d.dmp || {};
             const soma = d.soma_nao_programadas || {};
+            const criacao = d.soma_nao_programadas_criacao || {};
             const periodo = paineisPeriodoTexto(d.meta);
             const legenda = document.getElementById('paineis-dmp-legenda');
             if (legenda) {
@@ -5519,10 +5520,10 @@
                     + (periodo ? ' ' + periodo + ' (data de conclusão).' : '');
             }
             const subDmp = 'QD002: ' + paineisInteiro(dmp.qd002) + ' · QD003: ' + paineisDuracaoHMS(dmp.qd003_segundos);
-            const subSomaDuracao = 'QD003 — horas totais acima de 6h' + (periodo ? ' · ' + periodo : '');
+            const subSomaDuracao = 'QD003 — horas totais acima de 6h (data de conclusão)' + (periodo ? ' · ' + periodo : '');
             el.innerHTML = [
                 paineisCardHtml('DMP > 06hrs', paineisDuracaoHMS(dmp.dmp_segundos), subDmp, 'text-red-600'),
-                paineisCardHtml('Soma da Quantidade Não programadas >04h', paineisInteiro(soma.qd002), 'QD002 — ocorrências não programadas com duração acima de 4h', 'text-blue-700'),
+                paineisCardHtml('Soma da Quantidade Não programadas >04h', paineisInteiro(criacao.qd002), 'QD002 — ocorrências não programadas com duração acima de 4h (base por data de criação)', 'text-blue-700'),
                 paineisCardHtml('Soma da Duração Não Programadas >06h', paineisDuracaoHM(soma.qd003_segundos), subSomaDuracao, 'text-orange-600')
             ].join('');
         }
@@ -5535,11 +5536,11 @@
             const periodo = paineisPeriodoTexto(d.meta);
             const periodEl = document.getElementById('paineis-criacao-periodo');
             if (periodEl) {
-                periodEl.textContent = 'Horas decimais com 2 e 4 casas.'
-                    + (periodo ? ' ' + periodo + ' (data de conclusão).' : '');
+                periodEl.textContent = 'Painel 10 (SQL original por created_at): quantidade >4h, horas >6h e DMP em horas, base por data de criação.'
+                    + (periodo ? ' ' + periodo + ' (data de criação).' : '');
             }
             el.innerHTML = [
-                paineisCardHtml('Soma não programadas (base do card) — QD002 >4h', paineisInteiro(base.qd002), 'Base por data de criação/conclusão — quantidade enquadrada', 'text-blue-700'),
+                paineisCardHtml('Soma não programadas (base do card) — QD002 >4h', paineisInteiro(base.qd002), 'Base por data de criação — quantidade enquadrada (painel 10)', 'text-blue-700'),
                 paineisCardHtml('QD003 Horas >6h', paineisHorasDecimais(base.qd003_horas, 2) + ' h', 'Soma das horas acima de 6h (2 casas decimais)', 'text-orange-600'),
                 paineisCardHtml('DMP Horas/Ocorrência', paineisHorasDecimais(base.dmp_horas, 4) + ' h', 'QD003 Horas dividido pelo QD002 (4 casas decimais)', 'text-red-600')
             ].join('');
@@ -5741,6 +5742,14 @@
             return { classe: classe, badge: badge };
         }
 
+        function paineisChartExecucao(item) {
+            const o = item || {};
+            const id = paineisParaNumero(o.id);
+            if (id !== null && id > 0 && Math.floor(id) === id) return '#' + String(id);
+            const bruto = String(o.conversation_id === null || o.conversation_id === undefined ? '' : o.conversation_id).trim();
+            return bruto ? bruto.replace(/~[A-Za-z]+$/, '') : '';
+        }
+
         function paineisRenderEmExecucao(itens) {
             const el = document.getElementById('paineis-em-execucao');
             if (!el) return;
@@ -5752,7 +5761,7 @@
             const rows = lista.map(function (o) {
                 const alerta = paineisAlertaExecucao(o);
                 return '<tr' + (alerta.classe ? ' class="' + alerta.classe + '"' : '') + '>'
-                    + '<td class="py-2 pr-3 font-mono text-xs font-bold text-slate-800 whitespace-nowrap">' + paineisEscapar(paineisValor(o && o.conversation_id)) + '</td>'
+                    + '<td class="py-2 pr-3 font-mono text-xs font-bold text-slate-800 whitespace-nowrap">' + paineisEscapar(paineisValor(paineisChartExecucao(o))) + '</td>'
                     + '<td class="py-2 pr-3">' + paineisEscapar(paineisValor(o && o.tipo_ocorrencia)) + '</td>'
                     + '<td class="py-2 pr-3">' + paineisEscapar(paineisValor(o && o.responsavel)) + '</td>'
                     + '<td class="py-2 pr-3">' + paineisEscapar(paineisValor(o && o.tipo_servico)) + '</td>'
