@@ -276,6 +276,23 @@ function criarStore(config, http, deps) {
       }], 'contato', function (l) { return l.tipo + ':' + l.id; });
   }
 
+  async function salvarTimes(carga, times) {
+    const linhas = [];
+    (times || []).forEach(function (team) {
+      if (!team || typeof team !== 'object' || Array.isArray(team)) return;
+      const id = inteiroPositivo(team.id);
+      if (!id) return;
+      linhas.push({
+        carga: carga, tipo: 'equipe', id: String(id), conversa_id: null, dados: team
+      });
+    });
+    const resultado = await enviarLotes('cisu_chatwoot_objetos?on_conflict=carga,tipo,id',
+      'resolution=merge-duplicates,return=minimal', linhas, 'equipes', function (l) {
+        return l.tipo + ':' + l.id;
+      });
+    return Number(resultado && resultado.enviados) || 0;
+  }
+
   async function salvarNotasContato(carga, contatoId, notas) {
     const id = inteiroPositivo(contatoId);
     if (!id) throw new Error('Contato inválido para salvar notas.');
@@ -373,6 +390,23 @@ function criarStore(config, http, deps) {
     return chamados;
   }
 
+  async function listarContatoIds(carga) {
+    const ids = [];
+    let offset = 0;
+    while (offset <= 2000000) {
+      const linhas = await api('cisu_chatwoot_objetos?carga=eq.' + enc(carga) +
+        '&tipo=eq.contato&select=id&order=id.asc&limit=1000&offset=' + offset);
+      (linhas || []).forEach(function (r) {
+        if (!r || r.id === null || r.id === undefined) return;
+        const id = String(r.id).trim();
+        if (id) ids.push(id);
+      });
+      if (!linhas || linhas.length < 1000) break;
+      offset += linhas.length;
+    }
+    return ids;
+  }
+
   async function lerEstado(chave) {
     const linhas = await api('cisu_worker_estado?chave=eq.' + enc(chave) + '&select=valor&limit=1');
     return linhas && linhas.length ? linhas[0].valor : null;
@@ -424,9 +458,11 @@ function criarStore(config, http, deps) {
     salvarMensagens: salvarMensagens,
     salvarLinha: salvarLinha,
     salvarContato: salvarContato,
+    salvarTimes: salvarTimes,
     salvarNotasContato: salvarNotasContato,
     removerConversas: removerConversas,
     listarChamados: listarChamados,
+    listarContatoIds: listarContatoIds,
     lerEstado: lerEstado,
     gravarEstado: gravarEstado,
     registrarExecucao: registrarExecucao,

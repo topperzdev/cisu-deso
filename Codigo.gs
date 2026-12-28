@@ -497,6 +497,7 @@ function doGet(e) {
     if (acaoRel === "registro_extra") return saidaJson(acaoRegistroExtra(e, cfg));
     if (acaoRel === "proximo_cisu") return saidaJson(acaoProximoCisu());
     if (acaoRel === "paradas_longas") return saidaJson(acaoParadasLongas(e));
+    if (acaoRel === "paineis") return saidaJson(acaoPaineis(e));
 
     var LIMITE_DIAS = 366;
     var base = cfg.CHATWOOT_URL + "/api/v1/accounts/" + cfg.ACCOUNT_ID + "/conversations";

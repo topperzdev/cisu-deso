@@ -534,6 +534,51 @@
             #cisu-trilho:not([aria-valuenow]) span { animation:none; width:100%; background:repeating-linear-gradient(110deg,#00758a 0 5px,#d1e8eb 5px 10px); }
         }
         @media print { #cisu-atividade { display:none !important; } }
+
+        /* ---------- Painéis (indicadores do Grafana nativos) ---------- */
+        .paineis-campo {
+            background: #fff;
+            color: #0f172a;
+            border: 1px solid rgba(255, 255, 255, .45);
+            border-radius: 8px;
+            padding: 7px 10px;
+            font-size: 13px;
+            font-weight: 600;
+            outline: none;
+        }
+        .paineis-campo:focus { border-color: #83e6ca; box-shadow: 0 0 0 2px rgba(131, 230, 202, .35); }
+        .paineis-aviso {
+            background: #fffbeb;
+            color: #92400e;
+            border: 1px solid #fde68a;
+            border-radius: 10px;
+            padding: 8px 12px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        .paineis-scroll { max-height: 560px; overflow: auto; }
+        .paineis-scroll table { min-width: 1080px; }
+        .paineis-scroll thead th { position: sticky; top: 0; z-index: 2; background: #123f55 !important; }
+        main table tbody tr.paineis-linha-vermelha { background-color: #fef2f2 !important; box-shadow: inset 3px 0 0 #dc2626; }
+        main table tbody tr.paineis-linha-laranja { background-color: #fff7ed !important; box-shadow: inset 3px 0 0 #f97316; }
+        main table tbody tr.paineis-linha-roxa { background-color: #f5f3ff !important; box-shadow: inset 3px 0 0 #7c3aed; }
+        main table tbody tr.paineis-linha-amarela { background-color: #fefce8 !important; box-shadow: inset 3px 0 0 #eab308; }
+        .paineis-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            border-radius: 999px;
+            padding: 2px 8px;
+            font-size: 10px;
+            font-weight: 800;
+            white-space: nowrap;
+            letter-spacing: .02em;
+        }
+        .paineis-badge-vermelho { background: #fee2e2; color: #b91c1c; }
+        .paineis-badge-laranja { background: #ffedd5; color: #c2410c; }
+        .paineis-badge-roxa { background: #ede9fe; color: #6d28d9; }
+        .paineis-badge-amarela { background: #fef9c3; color: #a16207; }
+        .paineis-badge-verde { background: #dcfce7; color: #15803d; }
     </style>
 
 </head>
@@ -599,6 +644,7 @@
                 <button onclick="switchTab('table-tab')" id="btn-table-tab" class="px-4 py-2 text-sm font-medium rounded-md text-blue-200 hover:text-white transition"><span class="nav-ico" aria-hidden="true">📊</span>Planilha de Controle</button>
                 <button onclick="switchTab('form-tab')" id="btn-form-tab" class="px-4 py-2 text-sm font-medium rounded-md text-blue-200 hover:text-white transition"><span class="nav-ico" aria-hidden="true">📝</span>Formulário / Registro CISU</button>
                 <button onclick="switchTab('dash-tab')" id="btn-dash-tab" class="px-4 py-2 text-sm font-medium rounded-md text-blue-200 hover:text-white transition"><span class="nav-ico" aria-hidden="true">📈</span>Dashboard Gerencial</button>
+                <button onclick="switchTab('paineis-tab')" id="btn-paineis-tab" class="px-4 py-2 text-sm font-medium rounded-md text-blue-200 hover:text-white transition"><span class="nav-ico" aria-hidden="true">🧭</span>Painéis</button>
                 <button onclick="switchTab('permissoes-tab')" id="btn-permissoes-tab" class="hidden px-4 py-2 text-sm font-medium rounded-md text-blue-200 hover:text-white transition"><span class="nav-ico" aria-hidden="true">🔐</span>Permissões</button>
             </nav>
         </div>
@@ -1698,6 +1744,127 @@
                     </div>
                     <div id="permLista" class="space-y-2">
                         <p class="text-sm text-slate-500">Carregando…</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 6: PAINÉIS (INDICADORES DO GRAFANA NATIVOS) -->
+        <section id="paineis-tab" class="tab-content hidden">
+            <div class="space-y-6">
+                <div class="relative overflow-hidden rounded-2xl dash-hero text-white p-6 shadow-xl">
+                    <div class="absolute -right-10 -top-16 h-56 w-56 rounded-full bg-white/10 blur-2xl pointer-events-none"></div>
+                    <div class="absolute -left-16 -bottom-20 h-48 w-48 rounded-full bg-sky-300/10 blur-2xl pointer-events-none"></div>
+                    <div class="relative flex flex-col xl:flex-row xl:items-end xl:justify-between gap-5">
+                        <div>
+                            <p class="text-[11px] font-bold uppercase tracking-[0.25em] text-sky-200">Indicadores operacionais</p>
+                            <h2 class="text-2xl md:text-3xl font-black mt-1">Painéis</h2>
+                            <p class="text-sm text-blue-100/85 mt-1">DMP, CISU, responsabilidade e ocorrências em execução lidos do snapshot SGO — os mesmos indicadores do Grafana, sem sair do sistema.</p>
+                            <p class="text-[11px] text-sky-200/90 mt-2">Snapshot SGO (Supabase) atualizado automaticamente a cada ~5 minutos.</p>
+                            <p id="paineis-auto-atualizacao" class="text-[11px] text-sky-100/90 mt-1">Atualização automática a cada 5 min enquanto esta aba estiver aberta.</p>
+                            <p id="paineis-atualizado" class="text-[11px] font-semibold text-sky-100 mt-1">Informe o período e clique em Atualizar.</p>
+                        </div>
+                        <form id="paineis-filtros" onsubmit="paineisAtualizar(event)" class="flex flex-wrap items-end gap-2">
+                            <div>
+                                <label for="paineis-inicio" class="block text-[10px] font-bold uppercase tracking-wider text-sky-200 mb-1">Data inicial</label>
+                                <input type="date" id="paineis-inicio" class="paineis-campo">
+                            </div>
+                            <div>
+                                <label for="paineis-fim" class="block text-[10px] font-bold uppercase tracking-wider text-sky-200 mb-1">Data final</label>
+                                <input type="date" id="paineis-fim" class="paineis-campo">
+                            </div>
+                            <button type="submit" id="paineis-btn-atualizar" class="bg-white text-blue-900 hover:bg-sky-100 font-bold px-4 py-2 rounded-lg text-sm shadow transition">Atualizar</button>
+                        </form>
+                    </div>
+                    <div id="paineis-avisos" class="hidden relative mt-4 space-y-2"></div>
+                </div>
+
+                <div id="paineis-status" class="hidden rounded-xl border p-3 text-sm" role="status" aria-live="polite"></div>
+
+                <div id="paineis-conteudo" class="hidden space-y-6">
+                    <div>
+                        <div class="mb-3">
+                            <h3 class="text-base font-bold text-slate-900">DMP — Duração Média de Parada</h3>
+                            <p id="paineis-dmp-legenda" class="text-xs text-slate-500 mt-0.5">Ocorrências não programadas enquadradas (QD002 &gt;4h; QD003 &gt;6h).</p>
+                        </div>
+                        <div id="paineis-resumo" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                        <div class="mb-3">
+                            <h3 class="text-base font-bold text-slate-900">Soma não programadas — base por data de criação/conclusão</h3>
+                            <p id="paineis-criacao-periodo" class="text-xs text-slate-500 mt-0.5">Horas decimais com 2 e 4 casas.</p>
+                        </div>
+                        <div id="paineis-criacao" class="grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                        <div class="mb-4">
+                            <h3 class="text-base font-bold text-slate-900">DMP por gerência</h3>
+                            <p class="text-xs text-slate-500 mt-0.5">Ocorrências concluídas no período, agrupadas pela unidade operacional (mapa de gerências) e GMEL.</p>
+                            <p id="paineis-dmp-periodo" class="text-[11px] font-semibold text-slate-500 mt-1"></p>
+                        </div>
+                        <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                            <div>
+                                <h4 class="text-sm font-bold text-slate-800 mb-2">DMP por gerência (HH:MM:SS)</h4>
+                                <div id="paineis-dmp-gerencia-grafico" class="relative"></div>
+                            </div>
+                            <div>
+                                <h4 class="text-sm font-bold text-slate-800 mb-2">Ranking DMP por gerência</h4>
+                                <div id="paineis-dmp-gerencia-tabela" class="overflow-x-auto"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                            <div class="mb-3">
+                                <h3 class="text-base font-bold text-slate-900">Ocorrências abertas</h3>
+                                <p class="text-xs text-slate-500 mt-0.5">Aviso: aproximado — derivado das conversas abertas do snapshot.</p>
+                            </div>
+                            <div id="paineis-ocorrencias-abertas-grafico" class="relative"></div>
+                            <div id="paineis-ocorrencias-abertas" class="overflow-x-auto"></div>
+                        </div>
+                        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                            <div class="mb-3">
+                                <h3 class="text-base font-bold text-slate-900">Chamados abertos por responsabilidade</h3>
+                                <p class="text-xs text-slate-500 mt-0.5">Distribuição das conversas abertas do snapshot por responsável identificado.</p>
+                            </div>
+                            <div id="paineis-responsabilidade"></div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                            <div class="mb-3">
+                                <h3 class="text-base font-bold text-slate-900">CISU de abertura pendente</h3>
+                                <p class="text-xs text-slate-500 mt-0.5">Chamados abertos sem ficha de abertura; atraso contado desde o início da ocorrência.</p>
+                            </div>
+                            <div id="paineis-cisu-abertura" class="overflow-x-auto"></div>
+                        </div>
+                        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                            <div class="mb-3">
+                                <h3 class="text-base font-bold text-slate-900">CISU de fechamento pendente</h3>
+                                <p class="text-xs text-slate-500 mt-0.5">Chamados resolvidos com abertura preenchida e fechamento em branco; atraso contado desde a última atualização.</p>
+                            </div>
+                            <div id="paineis-cisu-fechamento" class="overflow-x-auto"></div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                        <div class="mb-3">
+                            <h3 class="text-base font-bold text-slate-900">Ocorrências em execução</h3>
+                            <p class="text-xs text-slate-500 mt-0.5">Conversas abertas e chamados resolvidos com fechamento de CISU pendente. A coluna Chart mostra o identificador da conversa (<code>conversation_id</code>).</p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 mb-2 text-[11px] text-slate-600" aria-label="Legenda de alertas">
+                            <span class="paineis-badge paineis-badge-vermelho">CISU necessário</span>
+                            <span class="paineis-badge paineis-badge-roxa">Origem=Destino</span>
+                            <span class="paineis-badge paineis-badge-laranja">Não atribuído</span>
+                            <span class="paineis-badge paineis-badge-amarela">Programada</span>
+                            <span class="paineis-badge paineis-badge-verde">Normal</span>
+                        </div>
+                        <p class="text-[11px] text-slate-500 mb-3">Linhas vermelhas: pendência de CISU (abertura ou fechamento). Roxas: origem igual à equipe. Laranjas: sem equipe atribuída. Amarelas: ocorrência programada.</p>
+                        <div id="paineis-em-execucao" class="paineis-scroll overflow-auto border border-slate-200 rounded-xl"></div>
                     </div>
                 </div>
             </div>
@@ -4971,6 +5138,753 @@
             return linhas;
         }
 
+        // ==========================================================
+        // PAINÉIS (GRAFANA NATIVO) — dados de repGet('paineis')
+        // ==========================================================
+        const paineisIntervaloAtualizacaoMs = 300000;
+        const paineisEstado = { carregado: false, carregando: false, inicio: '', fim: '', dados: null, abaAtiva: false, timer: null, ultimaCarga: 0 };
+        const paineisGraficos = {};
+        const paineisRespOrdem = ['DESO', 'Iguá', 'Terceiros', 'Manancial', 'Não identificado'];
+        const paineisRespCores = { 'DESO': '#0284c7', 'Iguá': '#06b6d4', 'Terceiros': '#d97706', 'Manancial': '#16a34a', 'Não identificado': '#64748b' };
+        const paineisCoresGerencia = { 'GERAL': '#0f172a', 'GRCO': '#0284c7', 'GRSU': '#16a34a', 'GRNO': '#d97706', 'GRPM': '#7c3aed', 'OUTRAS REGIONAIS': '#64748b' };
+        const paineisPaletaCores = ['#db2777', '#0891b2', '#65a30d', '#9333ea', '#b45309', '#475569'];
+
+        function paineisEscapar(valor) {
+            return String(valor === null || valor === undefined ? '' : valor).replace(/[&<>"']/g, function (c) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+            });
+        }
+
+        function paineisDataISO(data) {
+            const d = data === null || data === undefined ? new Date() : new Date(data);
+            if (isNaN(d.getTime())) return '';
+            return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        }
+
+        function paineisHojeISO() {
+            const agora = new Date();
+            try {
+                const formato = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Maceio' });
+                const texto = String(formato.format(agora));
+                if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) return texto;
+                if (typeof formato.formatToParts === 'function') {
+                    const partes = {};
+                    formato.formatToParts(agora).forEach(function (p) { partes[p.type] = p.value; });
+                    if (partes.year && partes.month && partes.day) return partes.year + '-' + partes.month + '-' + partes.day;
+                }
+            } catch (e) {}
+            return paineisDataISO(agora);
+        }
+
+        function paineisInicioAnoISO() {
+            return paineisHojeISO().slice(0, 4) + '-01-01';
+        }
+
+        function paineisParaNumero(valor) {
+            if (valor === null || valor === undefined || valor === '') return null;
+            const n = Number(valor);
+            return isFinite(n) ? n : null;
+        }
+
+        function paineisValor(valor) {
+            if (valor === null || valor === undefined) return '—';
+            const s = String(valor).trim();
+            return s ? s : '—';
+        }
+
+        function paineisInteiro(valor) {
+            const n = paineisParaNumero(valor);
+            return n === null ? '—' : String(Math.round(n));
+        }
+
+        function paineisDuracaoHMS(segundos) {
+            const n = paineisParaNumero(segundos);
+            if (n === null) return '—';
+            const total = Math.max(0, Math.round(n));
+            const h = Math.floor(total / 3600);
+            const m = Math.floor((total % 3600) / 60);
+            const s = total % 60;
+            return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+        }
+
+        function paineisDuracaoHM(segundos) {
+            const n = paineisParaNumero(segundos);
+            if (n === null) return '—';
+            const total = Math.max(0, Math.round(n));
+            const h = Math.floor(total / 3600);
+            const m = Math.floor((total % 3600) / 60);
+            return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+        }
+
+        function paineisHorasDecimais(v, casas) {
+            const n = paineisParaNumero(v);
+            if (n === null) return '—';
+            let c = Number(casas);
+            if (!isFinite(c) || c < 0) c = 2;
+            c = Math.min(6, Math.floor(c));
+            return n.toFixed(c);
+        }
+
+        function paineisDataHora(iso) {
+            if (iso === null || iso === undefined || iso === '') return '—';
+            const dt = new Date(iso);
+            if (isNaN(dt.getTime())) return '—';
+            try {
+                const partes = new Intl.DateTimeFormat('pt-BR', {
+                    timeZone: 'America/Maceio',
+                    day: '2-digit', month: '2-digit', year: 'numeric',
+                    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+                }).formatToParts(dt);
+                const mapa = {};
+                partes.forEach(function (p) { mapa[p.type] = p.value; });
+                if (!mapa.day || !mapa.month || !mapa.year) return '—';
+                return mapa.day + '/' + mapa.month + '/' + mapa.year + ' ' + (mapa.hour || '00') + ':' + (mapa.minute || '00');
+            } catch (e) {
+                return dt.toLocaleString('pt-BR');
+            }
+        }
+
+        function paineisDataBR(data) {
+            if (data === null || data === undefined) return '—';
+            const s = String(data).trim();
+            if (!s) return '—';
+            let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+            if (m) return m[3] + '/' + m[2] + '/' + m[1];
+            m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+            if (m) return m[1].padStart(2, '0') + '/' + m[2].padStart(2, '0') + '/' + m[3];
+            return s;
+        }
+
+        function paineisPeriodoTexto(meta) {
+            const m = meta || {};
+            if (!m.inicio && !m.fim) return '';
+            return 'Período: ' + paineisDataBR(m.inicio) + ' a ' + paineisDataBR(m.fim);
+        }
+
+        function paineisPeriodoValido(inicio, fim) {
+            const re = /^\d{4}-\d{2}-\d{2}$/;
+            const ini = String(inicio === null || inicio === undefined ? '' : inicio).trim();
+            const f = String(fim === null || fim === undefined ? '' : fim).trim();
+            if (!re.test(ini) || !re.test(f)) return 'Informe a data inicial e a data final.';
+            if (ini > f) return 'A data inicial deve ser igual ou anterior à data final.';
+            return '';
+        }
+
+        function paineisCorGerencia(nome, indice) {
+            const chave = String(nome === null || nome === undefined ? '' : nome).replace(/\s*-\s*GMEL\s*$/i, '').trim().toUpperCase();
+            if (paineisCoresGerencia[chave]) return paineisCoresGerencia[chave];
+            return paineisPaletaCores[Math.abs(Number(indice) || 0) % paineisPaletaCores.length];
+        }
+
+        function paineisChaveResponsavel(nome) {
+            const s = String(nome === null || nome === undefined ? '' : nome).normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+            if (s === 'deso') return 'DESO';
+            if (s === 'igua') return 'Iguá';
+            if (s === 'terceiros') return 'Terceiros';
+            if (s === 'manancial') return 'Manancial';
+            return 'Não identificado';
+        }
+
+        function paineisMostrarStatus(msg, tipo) {
+            const el = document.getElementById('paineis-status');
+            if (!el) return;
+            const todas = ['hidden', 'bg-blue-50', 'border-blue-200', 'text-blue-800', 'bg-red-50', 'border-red-200', 'text-red-800', 'bg-emerald-50', 'border-emerald-200', 'text-emerald-800', 'bg-amber-50', 'border-amber-200', 'text-amber-800'];
+            if (el.classList) el.classList.remove(...todas);
+            if (!msg) {
+                if (el.classList) el.classList.add('hidden');
+                el.innerHTML = '';
+                return;
+            }
+            const cls = tipo === 'erro'
+                ? ['bg-red-50', 'border-red-200', 'text-red-800']
+                : tipo === 'sucesso'
+                    ? ['bg-emerald-50', 'border-emerald-200', 'text-emerald-800']
+                    : tipo === 'aviso'
+                        ? ['bg-amber-50', 'border-amber-200', 'text-amber-800']
+                        : ['bg-blue-50', 'border-blue-200', 'text-blue-800'];
+            if (el.classList) el.classList.add(...cls);
+            el.innerHTML = paineisEscapar(msg);
+        }
+
+        function paineisCardHtml(rotulo, valor, sub, cor) {
+            return '<div class="bg-white p-4 md:p-5 rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition">'
+                + '<p class="text-[10px] text-slate-500 font-bold uppercase tracking-wide">' + paineisEscapar(rotulo) + '</p>'
+                + '<p class="text-2xl md:text-3xl font-black mt-2 ' + (cor || 'text-slate-800') + '">' + paineisEscapar(valor) + '</p>'
+                + (sub ? '<p class="text-[11px] text-slate-500 mt-1">' + paineisEscapar(sub) + '</p>' : '')
+                + '</div>';
+        }
+
+        function paineisDestruirGraficos() {
+            Object.keys(paineisGraficos).forEach(function (id) {
+                try {
+                    if (paineisGraficos[id] && typeof paineisGraficos[id].destroy === 'function') paineisGraficos[id].destroy();
+                } catch (e) { /* ignora falha ao destruir gráfico antigo */ }
+                delete paineisGraficos[id];
+            });
+        }
+
+        function paineisCriarGrafico(idCanvas, config) {
+            if (typeof Chart !== 'function') return null;
+            const canvas = document.getElementById(idCanvas);
+            if (!canvas || typeof canvas.getContext !== 'function') return null;
+            if (paineisGraficos[idCanvas]) {
+                try {
+                    if (typeof paineisGraficos[idCanvas].destroy === 'function') paineisGraficos[idCanvas].destroy();
+                } catch (e) { /* ignora */ }
+                delete paineisGraficos[idCanvas];
+            }
+            try {
+                paineisGraficos[idCanvas] = new Chart(canvas.getContext('2d'), config);
+                return paineisGraficos[idCanvas];
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function paineisConfigDmpGerencia(lista) {
+            const itens = Array.isArray(lista) ? lista : [];
+            const rotulos = itens.map(function (g) { return paineisValor(g && g.gerencia); });
+            const valores = itens.map(function (g) { return paineisParaNumero(g && g.dmp_segundos); });
+            const cores = itens.map(function (g, i) { return paineisCorGerencia(g && g.gerencia, i); });
+            return {
+                type: 'bar',
+                data: {
+                    labels: rotulos,
+                    datasets: [{
+                        label: 'DMP',
+                        data: valores,
+                        backgroundColor: cores,
+                        borderColor: cores,
+                        borderWidth: 0,
+                        borderRadius: 6,
+                        maxBarThickness: 40
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    maintainAspectRatio: false,
+                    responsive: true,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function (ctx) {
+                                    const g = itens[ctx.dataIndex] || {};
+                                    const seg = ctx.raw !== undefined ? ctx.raw : (ctx.parsed ? ctx.parsed.x : null);
+                                    return paineisValor(g.gerencia) + ': DMP ' + paineisDuracaoHMS(seg) + ' · QD002 ' + paineisInteiro(g.qd002);
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            ticks: { callback: function (valor) { return paineisDuracaoHM(valor); } },
+                            title: { display: true, text: 'DMP (HH:MM)' }
+                        },
+                        y: { ticks: { autoSkip: false } }
+                    }
+                }
+            };
+        }
+
+        function paineisConfigOcorrenciasAbertas(lista) {
+            const itens = Array.isArray(lista) ? lista : [];
+            const rotulos = itens.map(function (o) { return paineisValor(o && o.tipo_ocorrencia); });
+            const valores = itens.map(function (o) { return paineisParaNumero(o && o.total); });
+            const cores = rotulos.map(function (_, i) { return paineisPaletaCores[i % paineisPaletaCores.length]; });
+            return {
+                type: 'bar',
+                data: {
+                    labels: rotulos,
+                    datasets: [{
+                        label: 'Conversas abertas',
+                        data: valores,
+                        backgroundColor: cores,
+                        borderColor: cores,
+                        borderWidth: 0,
+                        borderRadius: 6,
+                        maxBarThickness: 28
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    maintainAspectRatio: false,
+                    responsive: true,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function (ctx) {
+                                    const idx = ctx.dataIndex;
+                                    return paineisValor(rotulos[idx]) + ': ' + paineisInteiro(valores[idx]) + ' conversa(s) aberta(s)';
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: { beginAtZero: true, ticks: { precision: 0 } },
+                        y: { ticks: { autoSkip: false } }
+                    }
+                }
+            };
+        }
+
+        function paineisConfigResponsabilidade(ativos, totais, totalGeral) {
+            const labels = Array.isArray(ativos) ? ativos.slice() : [];
+            const valores = labels.map(function (k) { return totais[k]; });
+            const cores = labels.map(function (k) { return paineisRespCores[k] || '#64748b'; });
+            return {
+                type: 'doughnut',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: valores,
+                        backgroundColor: cores,
+                        borderColor: '#ffffff',
+                        borderWidth: 2,
+                        hoverOffset: 6
+                    }]
+                },
+                options: {
+                    maintainAspectRatio: false,
+                    responsive: true,
+                    cutout: '62%',
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function (ctx) {
+                                    const v = paineisParaNumero(ctx.parsed);
+                                    const total = paineisParaNumero(totalGeral) || 0;
+                                    const pct = total > 0 && v !== null ? Math.round((v / total) * 1000) / 10 : 0;
+                                    return paineisValor(ctx.label) + ': ' + paineisInteiro(v) + ' (' + String(pct).replace('.', ',') + '%)';
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+        }
+
+        function paineisRenderMeta(meta) {
+            const m = meta || {};
+            const atualizado = document.getElementById('paineis-atualizado');
+            if (atualizado) {
+                let texto = 'Dados atualizados em ' + paineisDataHora(m.atualizada_em);
+                if (m.fuso) texto += ' · fuso ' + m.fuso;
+                if (m.total_conversas !== undefined && m.total_conversas !== null) {
+                    texto += ' · ' + paineisInteiro(m.total_conversas) + ' conversa(s) no snapshot';
+                }
+                atualizado.textContent = texto;
+            }
+            const avisos = document.getElementById('paineis-avisos');
+            if (!avisos) return;
+            const linhas = [];
+            const aproximados = Array.isArray(m.aproximado) ? m.aproximado : [];
+            if (aproximados.length) {
+                const itens = aproximados.map(function (a) {
+                    return a === 'ocorrencias_abertas'
+                        ? 'ocorrências abertas (aproximado — derivado das conversas abertas do snapshot)'
+                        : String(a);
+                });
+                linhas.push('<p class="paineis-aviso">⚠️ Indicador aproximado: ' + paineisEscapar(itens.join('; ')) + '.</p>');
+            }
+            const truncadas = Array.isArray(m.listas_truncadas) ? m.listas_truncadas : [];
+            if (truncadas.length) {
+                const nomes = { cisu_abertura: 'CISU de abertura', cisu_fechamento: 'CISU de fechamento', em_execucao: 'ocorrências em execução' };
+                const itens = truncadas.map(function (t) { return nomes[t] || String(t); });
+                linhas.push('<p class="paineis-aviso">⚠️ Listas limitadas a 1.000 registros: ' + paineisEscapar(itens.join(', ')) + '.</p>');
+            }
+            if (!linhas.length) {
+                avisos.innerHTML = '';
+                if (avisos.classList) avisos.classList.add('hidden');
+                return;
+            }
+            avisos.innerHTML = linhas.join('');
+            if (avisos.classList) avisos.classList.remove('hidden');
+        }
+
+        function paineisRenderDmp(dados) {
+            const el = document.getElementById('paineis-resumo');
+            if (!el) return;
+            const d = dados || {};
+            const dmp = d.dmp || {};
+            const soma = d.soma_nao_programadas || {};
+            const periodo = paineisPeriodoTexto(d.meta);
+            const legenda = document.getElementById('paineis-dmp-legenda');
+            if (legenda) {
+                legenda.textContent = 'Ocorrências não programadas enquadradas (QD002 >4h; QD003 >6h).'
+                    + (periodo ? ' ' + periodo + ' (data de conclusão).' : '');
+            }
+            const subDmp = 'QD002: ' + paineisInteiro(dmp.qd002) + ' · QD003: ' + paineisDuracaoHMS(dmp.qd003_segundos);
+            const subSomaDuracao = 'QD003 — horas totais acima de 6h' + (periodo ? ' · ' + periodo : '');
+            el.innerHTML = [
+                paineisCardHtml('DMP > 06hrs', paineisDuracaoHMS(dmp.dmp_segundos), subDmp, 'text-red-600'),
+                paineisCardHtml('Soma da Quantidade Não programadas >04h', paineisInteiro(soma.qd002), 'QD002 — ocorrências não programadas com duração acima de 4h', 'text-blue-700'),
+                paineisCardHtml('Soma da Duração Não Programadas >06h', paineisDuracaoHM(soma.qd003_segundos), subSomaDuracao, 'text-orange-600')
+            ].join('');
+        }
+
+        function paineisRenderCriacao(dados) {
+            const el = document.getElementById('paineis-criacao');
+            if (!el) return;
+            const d = dados || {};
+            const base = d.soma_nao_programadas_criacao || {};
+            const periodo = paineisPeriodoTexto(d.meta);
+            const periodEl = document.getElementById('paineis-criacao-periodo');
+            if (periodEl) {
+                periodEl.textContent = 'Horas decimais com 2 e 4 casas.'
+                    + (periodo ? ' ' + periodo + ' (data de conclusão).' : '');
+            }
+            el.innerHTML = [
+                paineisCardHtml('Soma não programadas (base do card) — QD002 >4h', paineisInteiro(base.qd002), 'Base por data de criação/conclusão — quantidade enquadrada', 'text-blue-700'),
+                paineisCardHtml('QD003 Horas >6h', paineisHorasDecimais(base.qd003_horas, 2) + ' h', 'Soma das horas acima de 6h (2 casas decimais)', 'text-orange-600'),
+                paineisCardHtml('DMP Horas/Ocorrência', paineisHorasDecimais(base.dmp_horas, 4) + ' h', 'QD003 Horas dividido pelo QD002 (4 casas decimais)', 'text-red-600')
+            ].join('');
+        }
+
+        function paineisRenderDmpGerencia(itens, meta) {
+            const lista = Array.isArray(itens) ? itens : [];
+            const periodo = paineisPeriodoTexto(meta);
+            const periodoEl = document.getElementById('paineis-dmp-periodo');
+            if (periodoEl) periodoEl.textContent = periodo ? periodo + ' (data de conclusão).' : 'Período não informado.';
+            const graf = document.getElementById('paineis-dmp-gerencia-grafico');
+            const tab = document.getElementById('paineis-dmp-gerencia-tabela');
+            if (graf) graf.innerHTML = '';
+            if (!lista.length) {
+                if (tab) tab.innerHTML = '<p class="text-sm text-slate-500 p-3">Nenhuma DMP enquadrada no período.</p>';
+                return;
+            }
+            if (tab) {
+                const rows = lista.map(function (g) {
+                    return '<tr>'
+                        + '<td class="py-2 pr-3 font-semibold text-slate-800">' + paineisEscapar(paineisValor(g && g.gerencia)) + '</td>'
+                        + '<td class="py-2 pr-3">' + paineisEscapar(paineisInteiro(g && g.qd002)) + '</td>'
+                        + '<td class="py-2 pr-3">' + paineisEscapar(paineisDuracaoHMS(g && g.qd003_segundos)) + '</td>'
+                        + '<td class="py-2 pr-3 font-bold">' + paineisEscapar(paineisDuracaoHMS(g && g.dmp_segundos)) + '</td>'
+                        + '</tr>';
+                }).join('');
+                tab.innerHTML = '<table class="w-full text-sm text-left"><thead><tr class="text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-200">'
+                    + '<th class="py-2 pr-3 font-bold">Gerência</th>'
+                    + '<th class="py-2 pr-3 font-bold">QD002 (&gt;4h)</th>'
+                    + '<th class="py-2 pr-3 font-bold">QD003 (&gt;6h)</th>'
+                    + '<th class="py-2 pr-3 font-bold">DMP</th>'
+                    + '</tr></thead><tbody class="divide-y divide-slate-100 text-slate-700">' + rows + '</tbody></table>';
+            }
+            if (graf) {
+                if (typeof Chart !== 'function') {
+                    graf.innerHTML = '<p class="text-xs text-slate-500 p-3">Gráfico indisponível: Chart.js não carregado. Os valores estão na tabela ao lado.</p>';
+                } else {
+                    graf.innerHTML = '<div class="relative" style="height:300px"><canvas id="paineisChartDmpGerencia" role="img" aria-label="Gráfico de barras da DMP por gerência"></canvas></div>';
+                    paineisCriarGrafico('paineisChartDmpGerencia', paineisConfigDmpGerencia(lista));
+                }
+            }
+        }
+
+        function paineisRenderOcorrenciasAbertas(itens) {
+            const lista = Array.isArray(itens) ? itens : [];
+            const graf = document.getElementById('paineis-ocorrencias-abertas-grafico');
+            const tab = document.getElementById('paineis-ocorrencias-abertas');
+            if (graf) graf.innerHTML = '';
+            if (!lista.length) {
+                if (tab) tab.innerHTML = '<p class="text-sm text-slate-500 p-3">Nenhuma ocorrência aberta no snapshot.</p>';
+                return;
+            }
+            if (tab) {
+                const rows = lista.map(function (o) {
+                    return '<tr>'
+                        + '<td class="py-2 pr-3 font-semibold text-slate-800">' + paineisEscapar(paineisValor(o && o.tipo_ocorrencia)) + '</td>'
+                        + '<td class="py-2 pr-3">' + paineisEscapar(paineisInteiro(o && o.total)) + '</td>'
+                        + '</tr>';
+                }).join('');
+                tab.innerHTML = '<table class="w-full text-sm text-left"><thead><tr class="text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-200">'
+                    + '<th class="py-2 pr-3 font-bold">Tipo de ocorrência</th>'
+                    + '<th class="py-2 pr-3 font-bold">Conversas abertas</th>'
+                    + '</tr></thead><tbody class="divide-y divide-slate-100 text-slate-700">' + rows + '</tbody></table>';
+            }
+            if (graf) {
+                if (typeof Chart !== 'function') {
+                    graf.innerHTML = '<p class="text-xs text-slate-500 p-3">Gráfico indisponível: Chart.js não carregado. Os valores estão na tabela abaixo.</p>';
+                } else {
+                    const altura = Math.max(220, Math.min(520, lista.length * 34 + 48));
+                    graf.innerHTML = '<div class="relative" style="height:' + altura + 'px"><canvas id="paineisChartOcorrenciasAbertas" role="img" aria-label="Gráfico de barras das ocorrências abertas por tipo"></canvas></div>';
+                    paineisCriarGrafico('paineisChartOcorrenciasAbertas', paineisConfigOcorrenciasAbertas(lista));
+                }
+            }
+        }
+
+        function paineisRenderResponsabilidade(itens) {
+            const el = document.getElementById('paineis-responsabilidade');
+            if (!el) return;
+            const totais = {};
+            paineisRespOrdem.forEach(function (k) { totais[k] = 0; });
+            let houve = false;
+            (Array.isArray(itens) ? itens : []).forEach(function (r) {
+                const n = paineisParaNumero(r && r.total);
+                if (n === null) return;
+                const chave = paineisChaveResponsavel(r.responsavel);
+                totais[chave] += n;
+                houve = true;
+            });
+            const totalGeral = paineisRespOrdem.reduce(function (acc, k) { return acc + totais[k]; }, 0);
+            if (!houve || totalGeral <= 0) {
+                el.innerHTML = '<p class="text-sm text-slate-500 p-3">Nenhum chamado aberto por responsabilidade no momento.</p>';
+                return;
+            }
+            const ativos = paineisRespOrdem.filter(function (k) { return totais[k] > 0; });
+            const legenda = paineisRespOrdem.map(function (k) {
+                const pct = totalGeral > 0 ? Math.round((totais[k] / totalGeral) * 1000) / 10 : 0;
+                const pctTexto = String(pct).replace('.', ',');
+                return '<li class="flex items-center justify-between gap-3 py-1.5 border-b border-slate-100 last:border-0">'
+                    + '<span class="flex items-center gap-2 text-sm text-slate-700"><span class="inline-block w-2.5 h-2.5 rounded-full" style="background:' + paineisRespCores[k] + '"></span>' + paineisEscapar(k) + '</span>'
+                    + '<span class="text-sm font-bold text-slate-900" style="font-variant-numeric:tabular-nums">' + paineisInteiro(totais[k]) + ' <span class="text-[11px] font-semibold text-slate-500">(' + pctTexto + '%)</span></span>'
+                    + '</li>';
+            }).join('');
+            const usarChart = typeof Chart === 'function';
+            const areaGrafico = usarChart
+                ? '<div class="relative h-64"><canvas id="paineisChartResponsabilidade" role="img" aria-label="Gráfico de rosca dos chamados abertos por responsabilidade"></canvas></div>'
+                : '<p class="text-xs text-slate-500 p-3">Gráfico indisponível: Chart.js não carregado. Os totais estão na legenda ao lado.</p>';
+            el.innerHTML = '<div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-center">'
+                + '<div>' + areaGrafico + '</div>'
+                + '<div><p class="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1">Chamados abertos: ' + paineisInteiro(totalGeral) + '</p><ul>' + legenda + '</ul></div>'
+                + '</div>';
+            if (usarChart) {
+                paineisCriarGrafico('paineisChartResponsabilidade', paineisConfigResponsabilidade(ativos, totais, totalGeral));
+            }
+        }
+
+        function paineisRenderCisuAbertura(itens) {
+            const el = document.getElementById('paineis-cisu-abertura');
+            if (!el) return;
+            const lista = Array.isArray(itens) ? itens : [];
+            if (!lista.length) {
+                el.innerHTML = '<p class="text-sm text-slate-500 p-3">Nenhum CISU de abertura pendente.</p>';
+                return;
+            }
+            const rows = lista.map(function (c) {
+                return '<tr>'
+                    + '<td class="py-2 pr-3 font-bold text-slate-800 whitespace-nowrap">' + paineisEscapar(paineisValor(c && c.chamado)) + '</td>'
+                    + '<td class="py-2 pr-3">' + paineisEscapar(paineisValor(c && c.ocorrencia_programada)) + '</td>'
+                    + '<td class="py-2 pr-3">' + paineisEscapar(paineisValor(c && c.unidade_operacional)) + '</td>'
+                    + '<td class="py-2 pr-3 whitespace-nowrap">' + paineisEscapar(paineisValor(c && c.hora_ocorrencia)) + '</td>'
+                    + '<td class="py-2 pr-3 whitespace-nowrap">' + paineisEscapar(paineisDataBR(c && c.data_ocorrencia)) + '</td>'
+                    + '<td class="py-2 pr-3 font-semibold text-red-700 whitespace-nowrap">' + paineisEscapar(paineisDuracaoHMS(c && c.atraso_segundos)) + '</td>'
+                    + '</tr>';
+            }).join('');
+            el.innerHTML = '<table class="w-full text-sm text-left"><thead><tr class="text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-200">'
+                + '<th class="py-2 pr-3 font-bold">Chamado</th>'
+                + '<th class="py-2 pr-3 font-bold">Ocorrência programada</th>'
+                + '<th class="py-2 pr-3 font-bold">Unidade operacional</th>'
+                + '<th class="py-2 pr-3 font-bold">Hora ocorrência</th>'
+                + '<th class="py-2 pr-3 font-bold">Data ocorrência</th>'
+                + '<th class="py-2 pr-3 font-bold">Atraso</th>'
+                + '</tr></thead><tbody class="divide-y divide-slate-100 text-slate-700">' + rows + '</tbody></table>';
+        }
+
+        function paineisRenderCisuFechamento(itens) {
+            const el = document.getElementById('paineis-cisu-fechamento');
+            if (!el) return;
+            const lista = Array.isArray(itens) ? itens : [];
+            if (!lista.length) {
+                el.innerHTML = '<p class="text-sm text-slate-500 p-3">Nenhum CISU de fechamento pendente.</p>';
+                return;
+            }
+            const rows = lista.map(function (c) {
+                return '<tr>'
+                    + '<td class="py-2 pr-3 font-bold text-slate-800 whitespace-nowrap">' + paineisEscapar(paineisValor(c && c.chamado)) + '</td>'
+                    + '<td class="py-2 pr-3">' + paineisEscapar(paineisValor(c && c.unidade_operacional)) + '</td>'
+                    + '<td class="py-2 pr-3 whitespace-nowrap">' + paineisEscapar(paineisValor(c && c.cisu_abertura)) + '</td>'
+                    + '<td class="py-2 pr-3 whitespace-nowrap">' + paineisEscapar(paineisValor(c && c.hora_ocorrencia)) + '</td>'
+                    + '<td class="py-2 pr-3 whitespace-nowrap">' + paineisEscapar(paineisDataBR(c && c.data_ocorrencia)) + '</td>'
+                    + '<td class="py-2 pr-3 whitespace-nowrap">' + paineisEscapar(paineisDataBR(c && c.data_retorno)) + '</td>'
+                    + '<td class="py-2 pr-3 whitespace-nowrap">' + paineisEscapar(paineisValor(c && c.hora_retorno)) + '</td>'
+                    + '<td class="py-2 pr-3 font-semibold text-red-700 whitespace-nowrap">' + paineisEscapar(paineisDuracaoHMS(c && c.atraso_segundos)) + '</td>'
+                    + '</tr>';
+            }).join('');
+            el.innerHTML = '<table class="w-full text-sm text-left"><thead><tr class="text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-200">'
+                + '<th class="py-2 pr-3 font-bold">Chamado</th>'
+                + '<th class="py-2 pr-3 font-bold">Unidade operacional</th>'
+                + '<th class="py-2 pr-3 font-bold">CISU abertura</th>'
+                + '<th class="py-2 pr-3 font-bold">Hora ocorrência</th>'
+                + '<th class="py-2 pr-3 font-bold">Data ocorrência</th>'
+                + '<th class="py-2 pr-3 font-bold">Data retorno</th>'
+                + '<th class="py-2 pr-3 font-bold">Hora retorno</th>'
+                + '<th class="py-2 pr-3 font-bold">Atraso</th>'
+                + '</tr></thead><tbody class="divide-y divide-slate-100 text-slate-700">' + rows + '</tbody></table>';
+        }
+
+        function paineisAlertaExecucao(item) {
+            const a = paineisParaNumero(item && item.cisu_alerta);
+            const alerta = a === null ? 0 : Math.round(a);
+            let classe = '';
+            let badge = '';
+            if (alerta === 1 || alerta === 2) {
+                classe = 'paineis-linha-vermelha';
+                badge = '<span class="paineis-badge paineis-badge-vermelho">CISU necessário</span>';
+            } else if (alerta === 4) {
+                classe = 'paineis-linha-roxa';
+                badge = '<span class="paineis-badge paineis-badge-roxa">Origem=Destino</span>';
+            } else if (alerta === 3) {
+                classe = 'paineis-linha-laranja';
+                badge = '<span class="paineis-badge paineis-badge-laranja">Não atribuído</span>';
+            }
+            const prog = paineisParaNumero(item && item.programada_flag);
+            const programada = prog !== null && prog > 0;
+            if (programada) {
+                if (!classe) classe = 'paineis-linha-amarela';
+                if (badge) badge += ' ';
+                badge += '<span class="paineis-badge paineis-badge-amarela">Programada</span>';
+            }
+            if (!badge) badge = '<span class="paineis-badge paineis-badge-verde">Normal</span>';
+            return { classe: classe, badge: badge };
+        }
+
+        function paineisRenderEmExecucao(itens) {
+            const el = document.getElementById('paineis-em-execucao');
+            if (!el) return;
+            const lista = Array.isArray(itens) ? itens : [];
+            if (!lista.length) {
+                el.innerHTML = '<p class="text-sm text-slate-500 p-3">Nenhuma ocorrência em execução no snapshot.</p>';
+                return;
+            }
+            const rows = lista.map(function (o) {
+                const alerta = paineisAlertaExecucao(o);
+                return '<tr' + (alerta.classe ? ' class="' + alerta.classe + '"' : '') + '>'
+                    + '<td class="py-2 pr-3 font-mono text-xs font-bold text-slate-800 whitespace-nowrap">' + paineisEscapar(paineisValor(o && o.conversation_id)) + '</td>'
+                    + '<td class="py-2 pr-3">' + paineisEscapar(paineisValor(o && o.tipo_ocorrencia)) + '</td>'
+                    + '<td class="py-2 pr-3">' + paineisEscapar(paineisValor(o && o.responsavel)) + '</td>'
+                    + '<td class="py-2 pr-3">' + paineisEscapar(paineisValor(o && o.tipo_servico)) + '</td>'
+                    + '<td class="py-2 pr-3">' + paineisEscapar(paineisValor(o && o.unidade_operacional)) + '</td>'
+                    + '<td class="py-2 pr-3 whitespace-nowrap">' + paineisEscapar(paineisValor(o && o.hora_ocorrencia)) + '</td>'
+                    + '<td class="py-2 pr-3 whitespace-nowrap">' + paineisEscapar(paineisDataBR(o && o.data_ocorrencia)) + '</td>'
+                    + '<td class="py-2 pr-3 whitespace-nowrap">' + paineisEscapar(paineisDataBR(o && o.data_retorno)) + '</td>'
+                    + '<td class="py-2 pr-3 whitespace-nowrap">' + paineisEscapar(paineisValor(o && o.hora_retorno)) + '</td>'
+                    + '<td class="py-2 pr-3 whitespace-nowrap font-semibold">' + paineisEscapar(paineisDuracaoHMS(o && o.duracao_segundos)) + '</td>'
+                    + '<td class="py-2 pr-3">' + alerta.badge + '</td>'
+                    + '</tr>';
+            }).join('');
+            el.innerHTML = '<table class="w-full text-sm text-left"><thead><tr class="text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-200">'
+                + '<th class="py-2 pr-3 font-bold">Chart</th>'
+                + '<th class="py-2 pr-3 font-bold">Tipo Ocorrência</th>'
+                + '<th class="py-2 pr-3 font-bold">Responsável</th>'
+                + '<th class="py-2 pr-3 font-bold">Tipo Serviço</th>'
+                + '<th class="py-2 pr-3 font-bold">Unidade Operacional</th>'
+                + '<th class="py-2 pr-3 font-bold">Hora Oco</th>'
+                + '<th class="py-2 pr-3 font-bold">Data de Início</th>'
+                + '<th class="py-2 pr-3 font-bold">Data Retorno</th>'
+                + '<th class="py-2 pr-3 font-bold">Hora Ret.</th>'
+                + '<th class="py-2 pr-3 font-bold">Duração</th>'
+                + '<th class="py-2 pr-3 font-bold">Alerta</th>'
+                + '</tr></thead><tbody class="divide-y divide-slate-100 text-slate-700">' + rows + '</tbody></table>';
+        }
+
+        function paineisRender(dados) {
+            const d = dados || {};
+            paineisEstado.dados = d;
+            paineisDestruirGraficos();
+            const conteudo = document.getElementById('paineis-conteudo');
+            if (conteudo && conteudo.classList) conteudo.classList.remove('hidden');
+            paineisRenderMeta(d.meta || {});
+            paineisRenderDmp(d);
+            paineisRenderCriacao(d);
+            paineisRenderDmpGerencia(d.dmp_gerencia, d.meta || {});
+            paineisRenderOcorrenciasAbertas(d.ocorrencias_abertas);
+            paineisRenderResponsabilidade(d.responsabilidade);
+            paineisRenderCisuAbertura(d.cisu_abertura);
+            paineisRenderCisuFechamento(d.cisu_fechamento);
+            paineisRenderEmExecucao(d.em_execucao);
+        }
+
+        function paineisCancelarTimer() {
+            if (paineisEstado.timer !== null && paineisEstado.timer !== undefined) {
+                clearTimeout(paineisEstado.timer);
+            }
+            paineisEstado.timer = null;
+        }
+
+        function paineisAgendarProxima() {
+            paineisCancelarTimer();
+            if (!paineisEstado.abaAtiva) return;
+            paineisEstado.timer = setTimeout(paineisTimerDisparou, paineisIntervaloAtualizacaoMs);
+        }
+
+        function paineisTimerDisparou() {
+            paineisEstado.timer = null;
+            if (!paineisEstado.abaAtiva) return;
+            if (paineisEstado.carregando) return;
+            paineisCarregar();
+        }
+
+        function paineisDesativar() {
+            paineisEstado.abaAtiva = false;
+            paineisCancelarTimer();
+        }
+
+        function paineisIniciar() {
+            const ini = document.getElementById('paineis-inicio');
+            const fim = document.getElementById('paineis-fim');
+            if (ini && !ini.value) ini.value = paineisInicioAnoISO();
+            if (fim && !fim.value) fim.value = paineisHojeISO();
+            paineisEstado.abaAtiva = true;
+            if (paineisEstado.carregando) return;
+            const inicioAtual = ini ? String(ini.value || '').trim() : '';
+            const fimAtual = fim ? String(fim.value || '').trim() : '';
+            const mesmoPeriodo = inicioAtual === paineisEstado.inicio && fimAtual === paineisEstado.fim;
+            const ultima = Number(paineisEstado.ultimaCarga) || 0;
+            const fresco = paineisEstado.carregado && ultima > 0 && mesmoPeriodo && (Date.now() - ultima) < paineisIntervaloAtualizacaoMs;
+            if (fresco) {
+                paineisAgendarProxima();
+                return;
+            }
+            paineisCarregar();
+        }
+
+        async function paineisCarregar() {
+            if (paineisEstado.carregando) return;
+            const iniEl = document.getElementById('paineis-inicio');
+            const fimEl = document.getElementById('paineis-fim');
+            const inicio = iniEl ? String(iniEl.value || '').trim() : '';
+            const fim = fimEl ? String(fimEl.value || '').trim() : '';
+            const erro = paineisPeriodoValido(inicio, fim);
+            if (erro) {
+                paineisMostrarStatus(erro, 'erro');
+                paineisAgendarProxima();
+                return;
+            }
+            paineisEstado.carregando = true;
+            paineisCancelarTimer();
+            const botao = document.getElementById('paineis-btn-atualizar');
+            if (botao) botao.disabled = true;
+            paineisMostrarStatus('Carregando painéis do snapshot SGO…', 'info');
+            try {
+                const dados = await repGet('paineis', { inicio: inicio, fim: fim });
+                paineisEstado.dados = dados || {};
+                paineisRender(dados || {});
+                paineisEstado.carregado = true;
+                paineisEstado.ultimaCarga = Date.now();
+                paineisEstado.inicio = inicio;
+                paineisEstado.fim = fim;
+                paineisMostrarStatus('Painéis atualizados com os dados do snapshot SGO.', 'sucesso');
+            } catch (e) {
+                const msg = e && e.message ? String(e.message) : String(e || 'erro desconhecido');
+                paineisMostrarStatus('Não foi possível carregar os painéis: ' + msg, 'erro');
+            } finally {
+                paineisEstado.carregando = false;
+                if (botao) botao.disabled = false;
+                paineisAgendarProxima();
+            }
+        }
+
+        function paineisAtualizar(evento) {
+            if (evento && typeof evento.preventDefault === 'function') evento.preventDefault();
+            paineisCarregar();
+        }
+
+        // ==========================================================
+        // FIM PAINÉIS
+        // ==========================================================
+
         function repNomeArquivo(prefixo) {
             const dados = REP_STATE.resultados[prefixo];
             const base = ((dados && dados.titulo) || 'consulta').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
@@ -7338,6 +8252,8 @@
                 if (!dashCarregado) carregarRegistrosDaPlanilha();
             }
             if (tabId === 'table-tab' && !dashCarregado) carregarRegistrosDaPlanilha();
+            if (tabId !== 'paineis-tab' && typeof paineisDesativar === 'function') paineisDesativar();
+            if (tabId === 'paineis-tab' && typeof paineisIniciar === 'function') paineisIniciar();
             if (tabId === 'reports-tab') {
                 if (permissoesUsuario.carregado && !permissoesUsuario.consultasBanco) {
                     switchReportSub('prontos');

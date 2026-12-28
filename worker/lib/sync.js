@@ -67,6 +67,29 @@ function maiorIdNumerico(lista) {
   return maior;
 }
 
+// TTL do cache em memória do contato básico (sem notas), para não repetir
+// obterContato a cada mensagem/conversa da mesma execução próxima.
+const CONTATO_CACHE_TTL_MS = 600000;
+
+// TTL do cache em memória das equipes por carga: o incremental roda a cada
+// ~5 min, então GET /teams só é refeito de hora em hora (configurável por
+// config.teamsCacheTtlMs).
+const EQUIPES_CACHE_TTL_MS = 3600000;
+
+// Extrai o ID do contato de uma conversa (detalhe e/ou resumo mesclados).
+// O Chatwoot expõe o contato em contact_id, meta.sender.id ou meta.contact.id.
+function contatoIdDe(conv) {
+  if (!conv || typeof conv !== 'object') return 0;
+  const direto = inteiroPositivo(conv.contact_id);
+  if (direto) return direto;
+  const meta = conv.meta && typeof conv.meta === 'object' ? conv.meta : null;
+  if (!meta) return 0;
+  const remetente = meta.sender && typeof meta.sender === 'object' ? inteiroPositivo(meta.sender.id) : 0;
+  if (remetente) return remetente;
+  const contato = meta.contact && typeof meta.contact === 'object' ? inteiroPositivo(meta.contact.id) : 0;
+  return contato || 0;
+}
+
 function criarSincronizador(deps) {
   const config = deps.config || {};
   const chatwoot = deps.chatwoot;
@@ -82,12 +105,27 @@ function criarSincronizador(deps) {
   const overlap = Number(config.incrementalOverlapSeconds) >= 0 ? Number(config.incrementalOverlapSeconds) : 120;
   const budgetPadrao = Number(config.syncBudgetMs) > 0 ? Number(config.syncBudgetMs) : 45000;
   const budgetReconcile = Number(config.reconcileBudgetMs) > 0 ? Number(config.reconcileBudgetMs) : 900000;
+  const equipesTtlConfig = Number(config.teamsCacheTtlMs);
+  const equipesCacheTtlMs = config.teamsCacheTtlMs !== undefined && config.teamsCacheTtlMs !== null &&
+    Number.isFinite(equipesTtlConfig) && equipesTtlConfig >= 0
+    ? equipesTtlConfig
+    : EQUIPES_CACHE_TTL_MS;
 
   // Serializa sincronizações por conversa (webhook + incremental + reconciliação).
   const filasConversa = new Map();
   // Coalesce execuções concorrentes disparadas por timer e rota administrativa.
   let incrementalEmCurso = null;
   let reconciliacaoEmCurso = null;
+  // Cache em memória do contato básico por carga+contato (expiração em epoch ms).
+  // Só é preenchido após sucesso; falhas permitem nova tentativa na chamada seguinte.
+  const contatosCache = new Map();
+  // Deduplica buscas simultâneas do mesmo contato (promise em andamento).
+  const contatosEmAndamento = new Map();
+  // Cache em memória das equipes por carga (expiração em epoch ms). Só é
+  // preenchido após sucesso; falhas permitem nova tentativa na chamada seguinte.
+  const equipesCache = new Map();
+  // Deduplica buscas simultâneas das equipes (promise em andamento).
+  const equipesEmAndamento = new Map();
 
   function log(nivel, mensagem) {
     try {
@@ -124,6 +162,81 @@ function criarSincronizador(deps) {
     const pub = await store.obterPublicacao();
     if (!pub || !pub.carga) throw new Error('A carga inicial do Chatwoot ainda não foi publicada no Supabase.');
     return String(pub.carga);
+  }
+
+  async function sincronizarEquipes(carga) {
+    if (typeof chatwoot.listarTimes !== 'function' || typeof store.salvarTimes !== 'function') return false;
+    const chave = String(carga);
+    const expiraEm = equipesCache.get(chave);
+    if (expiraEm !== undefined && expiraEm > now()) return true;
+    if (equipesEmAndamento.has(chave)) return equipesEmAndamento.get(chave);
+    const promessa = (async function () {
+      try {
+        const times = await chatwoot.listarTimes();
+        await store.salvarTimes(carga, times);
+        equipesCache.set(chave, now() + equipesCacheTtlMs);
+        return true;
+      } catch (err) {
+        // Equipes são um extra do snapshot: falha aqui nunca derruba nem conta
+        // erro na execução do incremental/reconciliação. Falhas não entram no
+        // cache, para que a próxima execução tente de novo.
+        log('warn', 'Worker CISU: falha ao sincronizar equipes: ' + (err && err.message ? err.message : String(err)));
+        return false;
+      } finally {
+        equipesEmAndamento.delete(chave);
+      }
+    })();
+    equipesEmAndamento.set(chave, promessa);
+    return promessa;
+  }
+
+  function chaveContato(carga, contatoId) {
+    return String(carga) + ':' + String(contatoId);
+  }
+
+  async function sincronizarContatoBasico(carga, contatoId) {
+    const id = inteiroPositivo(contatoId);
+    if (!id) return false;
+    if (typeof chatwoot.obterContato !== 'function' || typeof store.salvarContato !== 'function') return false;
+    const chave = chaveContato(carga, id);
+    const expiraEm = contatosCache.get(chave);
+    if (expiraEm !== undefined && expiraEm > now()) return true;
+    if (contatosEmAndamento.has(chave)) return contatosEmAndamento.get(chave);
+    const promessa = (async function () {
+      try {
+        const contato = Object.assign({}, await chatwoot.obterContato(id));
+        contato.id = id;
+        await store.salvarContato(carga, contato);
+        contatosCache.set(chave, now() + CONTATO_CACHE_TTL_MS);
+        return true;
+      } catch (err) {
+        // Falha de contato é aviso: a conversa continua sendo sincronizada e
+        // o contato não entra no cache, permitindo nova tentativa depois.
+        log('warn', 'Worker CISU: falha ao atualizar o contato ' + id + ': ' +
+          (err && err.message ? err.message : String(err)));
+        return false;
+      } finally {
+        contatosEmAndamento.delete(chave);
+      }
+    })();
+    contatosEmAndamento.set(chave, promessa);
+    return promessa;
+  }
+
+  // Atualização básica do contato usada nos atalhos de "revisão igual":
+  // reaproveita o cache/dedupe de sincronizarContatoBasico e nunca deixa uma
+  // falha de contato abortar a conversa nem contar erro na execução.
+  async function backfillContato(carga, conv, opt) {
+    if (opt && opt.atualizarContato === false) return false;
+    const contatoId = contatoIdDe(conv);
+    if (!contatoId) return false;
+    try {
+      return await sincronizarContatoBasico(carga, contatoId);
+    } catch (err) {
+      log('warn', 'Worker CISU: falha ao atualizar o contato ' + contatoId + ': ' +
+        (err && err.message ? err.message : String(err)));
+      return false;
+    }
   }
 
   async function buscarNovasMensagens(carga, conversaId, ultimoId, colecao, idsSalvos) {
@@ -226,6 +339,7 @@ function criarSincronizador(deps) {
     if (podePular && linha && salva && opt.resumo) {
       const revResumo = revisaoDe(opt.resumo);
       if (revResumo && revResumo === linha.revisao) {
+        await backfillContato(carga, opt.resumo, opt);
         return { id: conversaId, atualizado: false, ignorado: true, novasMensagens: 0, revisao: revResumo, motivo: opt.motivo || '' };
       }
     }
@@ -239,10 +353,16 @@ function criarSincronizador(deps) {
     const revisao = revisaoDe(conv) || '';
 
     if (podePular && linha && salva && revisao && revisao === linha.revisao) {
+      await backfillContato(carga, conv, opt);
       return { id: conversaId, atualizado: false, ignorado: true, novasMensagens: 0, revisao: revisao, motivo: opt.motivo || '' };
     }
 
     await store.salvarConversa(carga, conv);
+
+    const contatoId = contatoIdDe(conv);
+    if (contatoId && opt.atualizarContato !== false) {
+      await sincronizarContatoBasico(carga, contatoId);
+    }
 
     const colecao = [];
     const idsSalvos = new Set();
@@ -334,6 +454,7 @@ function criarSincronizador(deps) {
     const notas = Array.isArray(respostas[1]) ? respostas[1] : [];
     await store.salvarContato(carga, contato);
     await store.salvarNotasContato(carga, contatoId, notas);
+    contatosCache.set(chaveContato(carga, contatoId), now() + CONTATO_CACHE_TTL_MS);
     const iso = agoraIso();
     if (opt.tocar !== false) await tocarSeguro(iso);
     return { id: contatoId, atualizado: true, ignorado: false, notas: notas.length };
@@ -355,6 +476,7 @@ function criarSincronizador(deps) {
       throw err;
     }
     const carga = String(pub.carga);
+    await sincronizarEquipes(carga);
     // O cursor só vale para a mesma carga publicada. Se a carga mudou (ou o
     // estado é antigo e não tem carga), reinicia a partir da publicação para
     // não pular conversas novas por causa de um cursor de outra carga.
@@ -440,6 +562,7 @@ function criarSincronizador(deps) {
           if (anterior && rev && anterior.revisao === rev) {
             ignorados++;
             if (item.ultimaAtividade > maiorVisto) maiorVisto = item.ultimaAtividade;
+            await backfillContato(carga, item.conv);
             continue;
           }
           try {
@@ -585,6 +708,7 @@ function criarSincronizador(deps) {
       throw err;
     }
     const carga = String(pub.carga);
+    await sincronizarEquipes(carga);
 
     let pagina = 1;
     let paginas = 0;
@@ -599,6 +723,32 @@ function criarSincronizador(deps) {
     let erroLista = null;
     const falhas = [];
     const idsVistos = new Set();
+    // Contatos já presentes no snapshot da carga: carregados uma única vez,
+    // sob demanda, para não disparar GET /contacts/{id} em todas as conversas
+    // puladas por revisão igual a cada reconciliação.
+    let contatosExistentes = null;
+    let contatosExistentesCarregados = false;
+
+    async function carregarContatosExistentes() {
+      if (contatosExistentesCarregados) return;
+      contatosExistentesCarregados = true;
+      try {
+        const ids = await store.listarContatoIds(carga);
+        const conjunto = new Set();
+        (Array.isArray(ids) ? ids : []).forEach(function (id) {
+          if (id === null || id === undefined) return;
+          const texto = String(id).trim();
+          if (texto) conjunto.add(texto);
+        });
+        contatosExistentes = conjunto;
+      } catch (err) {
+        // Sem a listagem, não faz backfill de contatos nesta execução para não
+        // voltar a disparar uma chamada ao Chatwoot por conversa pulada.
+        contatosExistentes = null;
+        log('warn', 'Worker CISU: falha ao listar contatos existentes do snapshot; backfill de contatos ignorado nesta reconciliação: ' +
+          (err && err.message ? err.message : String(err)));
+      }
+    }
 
     try {
       while (!tempoEsgotado && !erroLista && !limitePaginas) {
@@ -646,7 +796,22 @@ function criarSincronizador(deps) {
           totalAvaliados++;
           const rev = revisaoDe(item.conv);
           const anterior = linhas instanceof Map ? linhas.get(String(item.id)) : null;
-          if (anterior && rev && anterior.revisao === rev) { ignorados++; continue; }
+          if (anterior && rev && anterior.revisao === rev) {
+            ignorados++;
+            if (typeof store.listarContatoIds !== 'function') {
+              await backfillContato(carga, item.conv);
+            } else {
+              const contatoId = contatoIdDe(item.conv);
+              if (contatoId) {
+                await carregarContatosExistentes();
+                if (contatosExistentes && !contatosExistentes.has(String(contatoId))) {
+                  const ok = await sincronizarContatoBasico(carga, contatoId);
+                  if (ok) contatosExistentes.add(String(contatoId));
+                }
+              }
+            }
+            continue;
+          }
           try {
             const res = await sincronizarConversa(item.id, {
               carga: carga, resumo: item.conv, motivo: 'reconciliacao', tocar: false
@@ -916,6 +1081,7 @@ function criarSincronizador(deps) {
 
   return {
     revisaoDe: revisaoDe,
+    contatoIdDe: contatoIdDe,
     sincronizarConversa: sincronizarConversa,
     sincronizarContato: sincronizarContato,
     executarIncremental: executarIncremental,
@@ -927,6 +1093,7 @@ function criarSincronizador(deps) {
 module.exports = {
   criarSincronizador: criarSincronizador,
   revisaoDe: revisaoDe,
+  contatoIdDe: contatoIdDe,
   epochSegundos: epochSegundos,
   temMarcadorCabecalho: temMarcadorCabecalho
 };

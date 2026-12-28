@@ -86,6 +86,20 @@ function criarChatwoot(config, http) {
     return lista;
   }
 
+  async function listarTimes() {
+    const resposta = await http.requisitar(url('/teams'), { method: 'GET', headers: headers });
+    const lista = extrairLista(resposta);
+    if (!Array.isArray(lista)) throw new Error('O Chatwoot não devolveu a lista de equipes.');
+    const times = [];
+    lista.forEach(function (team) {
+      if (!team || typeof team !== 'object' || Array.isArray(team)) return;
+      const id = inteiroPositivo(team.id);
+      if (!id) return;
+      times.push(Object.assign({}, team, { id: id }));
+    });
+    return times;
+  }
+
   async function obterConversa(id) {
     const alvo = exigirId(id, 'ID do chamado');
     const resposta = await http.requisitar(url('/conversations/' + alvo), { method: 'GET', headers: headers });
@@ -128,6 +142,7 @@ function criarChatwoot(config, http) {
 
   return {
     listarConversas: listarConversas,
+    listarTimes: listarTimes,
     obterConversa: obterConversa,
     listarMensagens: listarMensagens,
     obterContato: obterContato,

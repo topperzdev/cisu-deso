@@ -26,6 +26,7 @@ function criarFakeChatwoot(opcoes) {
     mensagens: new Map(),
     contatos: new Map(),
     notas: new Map(),
+    times: Array.isArray(opt.times) ? clone(opt.times) : [],
     tamanhoPagina: opt.tamanhoPagina || 20,
     limiteAfter: opt.limiteAfter || 100,
     limiteBefore: opt.limiteBefore || 20,
@@ -34,14 +35,16 @@ function criarFakeChatwoot(opcoes) {
       obterConversa: new Set(),
       listarMensagens: new Set(),
       obterContato: new Set(),
-      listarNotas: new Set()
+      listarNotas: new Set(),
+      listarTimes: new Set()
     },
     chamadas: {
       listarConversas: 0,
       obterConversa: 0,
       listarMensagens: 0,
       obterContato: 0,
-      listarNotas: 0
+      listarNotas: 0,
+      listarTimes: 0
     },
     paginasListadas: [],
     mensagensPedidas: [],
@@ -93,6 +96,12 @@ function criarFakeChatwoot(opcoes) {
     return clone(lista.slice(-estado.limiteBefore));
   }
 
+  async function listarTimes() {
+    estado.chamadas.listarTimes++;
+    if (estado.erros.listarTimes.size > 0) throw new Error('Falha simulada em listarTimes');
+    return clone(estado.times);
+  }
+
   async function obterContato(id) {
     const n = numeroId(id);
     estado.chamadas.obterContato++;
@@ -111,10 +120,12 @@ function criarFakeChatwoot(opcoes) {
   return {
     estado,
     listarConversas,
+    listarTimes,
     obterConversa,
     listarMensagens,
     obterContato,
     listarNotasContato,
+    definirTimes(lista) { estado.times = clone(Array.isArray(lista) ? lista : []); },
     definirDetalhe(id, detalhe) { estado.detalhes.set(numeroId(id), clone(detalhe)); },
     definirMensagens(id, lista) { estado.mensagens.set(numeroId(id), clone(lista || [])); },
     definirContato(id, contato) { estado.contatos.set(numeroId(id), clone(contato)); },
@@ -144,7 +155,9 @@ function criarFakeStore(opcoes) {
       salvarMensagens: 0,
       salvarLinha: 0,
       salvarContato: 0,
-      salvarNotasContato: 0
+      salvarTimes: 0,
+      salvarNotasContato: 0,
+      listarContatoIds: 0
     }
   };
 
@@ -228,6 +241,24 @@ function criarFakeStore(opcoes) {
     });
   }
 
+  async function salvarTimes(carga, times) {
+    estado.chamadas.salvarTimes++;
+    let quantidade = 0;
+    const vistos = new Set();
+    (times || []).forEach(team => {
+      const id = numeroId(team && team.id);
+      if (!id) return;
+      const chaveId = String(id);
+      if (vistos.has(chaveId)) return;
+      vistos.add(chaveId);
+      estado.objetos.set(chaveObjeto('equipe', id), {
+        carga, tipo: 'equipe', id: chaveId, conversa_id: null, dados: clone(team)
+      });
+      quantidade++;
+    });
+    return quantidade;
+  }
+
   async function salvarNotasContato(carga, contatoId, notas) {
     const id = numeroId(contatoId);
     estado.chamadas.salvarNotasContato++;
@@ -262,6 +293,17 @@ function criarFakeStore(opcoes) {
 
   async function listarChamados(carga) {
     return Array.from(estado.linhas.keys()).map(Number).sort((a, b) => a - b);
+  }
+
+  async function listarContatoIds(carga) {
+    estado.chamadas.listarContatoIds++;
+    const ids = [];
+    estado.objetos.forEach(obj => {
+      if (!obj || obj.tipo !== 'contato') return;
+      const id = obj.id === null || obj.id === undefined ? '' : String(obj.id).trim();
+      if (id) ids.push(id);
+    });
+    return ids.sort();
   }
 
   async function lerEstado(chave) {
@@ -320,9 +362,11 @@ function criarFakeStore(opcoes) {
     salvarMensagens,
     salvarLinha,
     salvarContato,
+    salvarTimes,
     salvarNotasContato,
     removerConversas,
     listarChamados,
+    listarContatoIds,
     lerEstado,
     gravarEstado,
     registrarExecucao,

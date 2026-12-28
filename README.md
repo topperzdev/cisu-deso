@@ -9,6 +9,7 @@ Site do SGO/CISU (`index.html`, publicado no GitHub Pages/Vercel) e backend em G
 - `Dashboard.gs`: rotas do dashboard (`registros`, `proximo_cisu`, `paradas_longas`) e numeração sequencial de CISU na planilha de controle.
 - `Relatorios.gs`: catálogo e execução dos relatórios, consultas SQL salvas, relatórios da Consulta Padrão.
 - `ConsultaPadraoSupabase.gs`: carga pública do Chatwoot no Supabase, retomada, limpeza e situação.
+- `Paineis.gs`: rota autenticada `paineis` da aba Painéis (todos os perfis); valida o período e consulta a RPC `cisu_paineis` no Supabase.
 - `Diagnostico.gs`: funções auxiliares de diagnóstico no editor do Apps Script.
 - `consulta_padrao.sql`: tabelas, funções RPC e permissões no Supabase (executar no SQL Editor).
 - `worker/`: worker Node.js da Fase 3 (webhook do Chatwoot, sincronização incremental e reconciliação completa); instruções em `worker/README.md`.
@@ -32,9 +33,9 @@ Padrão dos arquivos de texto: UTF-8 sem BOM, quebras LF, sem caractere de subst
 
 ## Publicação
 
-1. Apps Script (projeto do SGO): copiar o conteúdo de `Codigo.gs`, `Relatorios.gs`, `ConsultaPadraoSupabase.gs` e `Diagnostico.gs` (este último apenas se mudou) para os arquivos correspondentes e salvar. O `Dashboard.gs` deve ser adicionado como um novo arquivo de script chamado `Dashboard` (cole o conteúdo e salve): ele fornece as rotas `registros`, `proximo_cisu` e `paradas_longas` usadas pelo dashboard e a função `proximoCisuPlanilha`, chamada pelo `Codigo.gs` para numerar o CISU.
+1. Apps Script (projeto do SGO): copiar o conteúdo de `Codigo.gs`, `Relatorios.gs`, `ConsultaPadraoSupabase.gs` e `Diagnostico.gs` (este último apenas se mudou) para os arquivos correspondentes e salvar. O `Dashboard.gs` deve ser adicionado como um novo arquivo de script chamado `Dashboard` (cole o conteúdo e salve): ele fornece as rotas `registros`, `proximo_cisu` e `paradas_longas` usadas pelo dashboard e a função `proximoCisuPlanilha`, chamada pelo `Codigo.gs` para numerar o CISU. O `Paineis.gs` também deve ser adicionado como um novo arquivo de script chamado `Paineis` (cole o conteúdo e salve): ele fornece a rota autenticada `paineis`, disponível para todos os perfis, usada pela aba Painéis.
 2. Implantar → Gerenciar implantações → editar a implantação existente → Nova versão (mantém a URL `/exec`).
-3. Em `Consulta Padrão`, após alterar o SQL, executar `consulta_padrao.sql` no SQL Editor do Supabase. No modelo antigo (sem worker), rodar `instalarSincronizacaoConsultaPadrao` (ou `forcarSincronizacaoConsultaPadrao`) uma vez no editor do Apps Script — o gatilho de 5 minutos é reinstalado. No modelo novo (Fase 3), publicar o `worker/` conforme `worker/README.md`, validar e executar `desinstalarSincronizacaoConsultaPadrao` no Apps Script para remover a carga completa de 12 h.
+3. Em `Consulta Padrão`, após alterar o SQL, executar `consulta_padrao.sql` no SQL Editor do Supabase. Para a aba **Painéis**, execute antes a migração `supabase/migrations/20261228000000_paineis_grafana.sql` no SQL Editor do Supabase (cria a RPC `cisu_paineis`). No modelo antigo (sem worker), rodar `instalarSincronizacaoConsultaPadrao` (ou `forcarSincronizacaoConsultaPadrao`) uma vez no editor do Apps Script — o gatilho de 5 minutos é reinstalado. No modelo novo (Fase 3), publicar o `worker/` conforme `worker/README.md`, validar e executar `desinstalarSincronizacaoConsultaPadrao` no Apps Script para remover a carga completa de 12 h.
 4. `index.html`: publicar no GitHub Pages/Vercel e recarregar com Ctrl+F5.
 
 Detalhes de configuração e propriedades do script estão em `Instalar.md`; o worker está descrito em `worker/README.md`.
@@ -66,3 +67,7 @@ Na tela **Permissões**, o card **Saúde das automações** consulta a rota `aca
 ## Worker em tempo real (Fase 3)
 
 O worker em `worker/` recebe o webhook do Chatwoot, sincroniza mudanças de forma incremental a cada 5 minutos e roda uma reconciliação completa a cada 12 horas para corrigir divergências e remover conversas ausentes. A base publicada (`cisu_padrao_linhas` e `cisu_chatwoot_objetos`) é atualizada no lugar, sem esperar a carga completa de 12 horas. Configuração, variáveis de ambiente, rotas, webhook e ordem de implantação estão em `worker/README.md`.
+
+## Painéis
+
+A ação `paineis` (`GET acao=paineis&inicio=AAAA-MM-DD&fim=AAAA-MM-DD`) é um endpoint autenticado como as demais ações do SGO e está disponível para todos os perfis. Ela valida o período (datas reais no formato AAAA-MM-DD, `inicio <= fim` e no máximo 366 dias de diferença), repassa a consulta para a RPC `public.cisu_paineis(p_inicio, p_fim)` no Supabase e devolve o JSON da RPC. Sem datas, usa o 1º de janeiro do ano corrente até hoje em `America/Maceio`. Antes de publicar, execute a migração `supabase/migrations/20261228000000_paineis_grafana.sql` no SQL Editor do Supabase.
