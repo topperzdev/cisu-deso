@@ -4,7 +4,7 @@ Worker Node.js (sem dependências externas, Node 20+) que mantém a carga public
 
 - **Webhook do Chatwoot** (`/webhook/chatwoot`): valida a assinatura HMAC, busca o detalhe da conversa e as mensagens novas (`?after=<último id>`) e atualiza `cisu_chatwoot_objetos` e `cisu_padrao_linhas` no lugar.
 - **Sincronização incremental** (a cada 5 minutos, ou via `POST /sync/incremental`): lista as conversas por `last_activity_at_desc`, para quando passa do cursor e só consulta o detalhe das conversas cuja revisão mudou.
-- **Reconciliação completa** (a cada 12 horas, ou via `POST /sync/reconcile`): varre todas as conversas, corrige divergências de revisão e remove da carga publicada as conversas que não existem mais no Chatwoot. É a única rotina que ainda percorre a base inteira; não bloqueia a atualização em tempo real.
+- **Reconciliação completa** (a cada 15 minutos, ou via `POST /sync/reconcile`): varre todas as conversas, corrige divergências de revisão e remove da carga publicada as conversas que não existem mais no Chatwoot. É a rotina que captura alterações que não mexem em `last_activity_at` (atributos personalizados como os campos de CISU, status, equipe) e por isso não aparecem na listagem incremental. Na mesma passada, lista os contatos (`GET /contacts?page=N`), compara os campos de cadastro com o snapshot (nome, e-mail, telefone, identificador, bloqueio e atributos adicionais/personalizados, incluindo a biografia) e atualiza apenas os contatos novos ou alterados, com as notas do contato; contatos que sumiram do Chatwoot são revalidados antes de serem removidos. O resultado fica em `contatos_*` no estado/execução. Não bloqueia a atualização em tempo real.
 - **Observabilidade**: registra `sync_incremental`, `reconciliacao_chatwoot` e falhas de `webhook_chatwoot` em `cisu_execucoes`; o estado fica em `cisu_worker_estado` e aparece no card **Saúde das automações** do SGO.
 
 A carga completa de 12 horas do Apps Script deixa de ser necessária depois que o worker está validado: a base publicada passa a ser mantida pelo worker. O relógio “Dados atualizados em” usa `cisu_padrao_publicacao.atualizada_em`; “Última carga completa” continua mostrando `concluida_em`.
@@ -36,7 +36,7 @@ A carga completa de 12 horas do Apps Script deixa de ser necessária depois que 
 | `SYNC_BUDGET_MS` | não | `45000` | Orçamento de tempo de cada execução incremental |
 | `RECONCILE_BUDGET_MS` | não | `900000` | Orçamento de tempo da reconciliação completa (15 min) |
 | `SYNC_INCREMENTAL_INTERVAL_MS` | não | `300000` | Intervalo do agendador incremental (5 min) |
-| `SYNC_RECONCILE_INTERVAL_MS` | não | `43200000` | Intervalo da reconciliação (12 h) |
+| `SYNC_RECONCILE_INTERVAL_MS` | não | `900000` | Intervalo da reconciliação (15 min) |
 | `INCREMENTAL_OVERLAP_SECONDS` | não | `120` | Sobreposição de segurança do cursor incremental |
 | `HEALTH_MAX_IDLE_MS` | não | `900000` | Idade máxima (ms) da última execução incremental para o `GET /health` considerá-la saudável (15 min; aceita de `60000` a `86400000`) |
 | `WORKER_SCHEDULER` | não | `1` | `0` desliga o agendador interno |

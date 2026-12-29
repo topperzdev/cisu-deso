@@ -28,6 +28,7 @@ function criarFakeChatwoot(opcoes) {
     notas: new Map(),
     times: Array.isArray(opt.times) ? clone(opt.times) : [],
     tamanhoPagina: opt.tamanhoPagina || 20,
+    tamanhoPaginaContatos: opt.tamanhoPaginaContatos || 15,
     limiteAfter: opt.limiteAfter || 100,
     limiteBefore: opt.limiteBefore || 20,
     erros: {
@@ -36,7 +37,8 @@ function criarFakeChatwoot(opcoes) {
       listarMensagens: new Set(),
       obterContato: new Set(),
       listarNotas: new Set(),
-      listarTimes: new Set()
+      listarTimes: new Set(),
+      listarContatos: new Set()
     },
     chamadas: {
       listarConversas: 0,
@@ -44,11 +46,13 @@ function criarFakeChatwoot(opcoes) {
       listarMensagens: 0,
       obterContato: 0,
       listarNotas: 0,
-      listarTimes: 0
+      listarTimes: 0,
+      listarContatos: 0
     },
     paginasListadas: [],
     mensagensPedidas: [],
-    conversasPedidas: []
+    conversasPedidas: [],
+    paginasContatosListadas: []
   };
 
   function falha(mapa, chave, mensagem) {
@@ -106,8 +110,22 @@ function criarFakeChatwoot(opcoes) {
     const n = numeroId(id);
     estado.chamadas.obterContato++;
     falha(estado.erros.obterContato, n, 'Falha simulada no contato ' + n);
-    if (!estado.contatos.has(n)) throw new Error('Fake sem contato ' + n);
+    if (!estado.contatos.has(n)) {
+      throw Object.assign(new Error('Fake sem contato ' + n), { httpStatus: 404, status: 404 });
+    }
     return clone(estado.contatos.get(n));
+  }
+
+  async function listarContatos(pagina) {
+    const p = numeroId(pagina) || 1;
+    estado.chamadas.listarContatos++;
+    estado.paginasContatosListadas.push(p);
+    falha(estado.erros.listarContatos, p, 'Falha simulada em listarContatos pagina ' + p);
+    const ordenados = Array.from(estado.contatos.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(par => par[1]);
+    const inicio = (p - 1) * estado.tamanhoPaginaContatos;
+    return clone(ordenados.slice(inicio, inicio + estado.tamanhoPaginaContatos));
   }
 
   async function listarNotasContato(id) {
@@ -117,7 +135,7 @@ function criarFakeChatwoot(opcoes) {
     return clone(estado.notas.get(n) || []);
   }
 
-  return {
+  const api = {
     estado,
     listarConversas,
     listarTimes,
@@ -131,6 +149,10 @@ function criarFakeChatwoot(opcoes) {
     definirContato(id, contato) { estado.contatos.set(numeroId(id), clone(contato)); },
     definirNotas(id, notas) { estado.notas.set(numeroId(id), clone(notas || [])); }
   };
+  // A listagem de contatos só existe nos testes que a habilitam; os demais
+  // cenários seguem cobrindo workers/fakes sem essa capacidade.
+  if (opt.listarContatos === true) api.listarContatos = listarContatos;
+  return api;
 }
 
 function criarFakeStore(opcoes) {
@@ -147,6 +169,7 @@ function criarFakeStore(opcoes) {
     execucoes: [],
     tocagens: [],
     removidos: [],
+    contatosRemovidos: [],
     chamadas: {
       listarLinhas: 0,
       obterLinha: 0,
@@ -157,7 +180,9 @@ function criarFakeStore(opcoes) {
       salvarContato: 0,
       salvarTimes: 0,
       salvarNotasContato: 0,
-      listarContatoIds: 0
+      listarContatoIds: 0,
+      listarContatos: 0,
+      removerContatos: 0
     }
   };
 
@@ -306,6 +331,34 @@ function criarFakeStore(opcoes) {
     return ids.sort();
   }
 
+  async function listarContatos(carga) {
+    estado.chamadas.listarContatos++;
+    const mapa = new Map();
+    estado.objetos.forEach(obj => {
+      if (!obj || obj.tipo !== 'contato') return;
+      const id = obj.id === null || obj.id === undefined ? '' : String(obj.id).trim();
+      if (!id) return;
+      mapa.set(id, clone(obj.dados && typeof obj.dados === 'object' ? obj.dados : {}));
+    });
+    return mapa;
+  }
+
+  async function removerContatos(carga, ids) {
+    estado.chamadas.removerContatos++;
+    const lista = [];
+    (ids || []).forEach(id => {
+      const n = numeroId(id);
+      if (!n || lista.indexOf(n) !== -1) return;
+      lista.push(n);
+      estado.contatosRemovidos.push(n);
+      estado.objetos.delete(chaveObjeto('contato', n));
+      estado.objetos.forEach((obj, chave) => {
+        if (obj.tipo === 'nota_contato' && Number(obj.conversa_id) === n) estado.objetos.delete(chave);
+      });
+    });
+    return { removidos: lista.length };
+  }
+
   async function lerEstado(chave) {
     return estado.estados.has(String(chave)) ? clone(estado.estados.get(String(chave))) : null;
   }
@@ -367,6 +420,8 @@ function criarFakeStore(opcoes) {
     removerConversas,
     listarChamados,
     listarContatoIds,
+    listarContatos,
+    removerContatos,
     lerEstado,
     gravarEstado,
     registrarExecucao,

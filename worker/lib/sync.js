@@ -23,6 +23,37 @@ function revisaoDe(conv) {
   return String(conv.updated_at) + '/' + String(conv.last_activity_at || '');
 }
 
+function canonico(valor) {
+  if (Array.isArray(valor)) return valor.map(canonico);
+  if (valor && typeof valor === 'object') {
+    const saida = {};
+    Object.keys(valor).sort().forEach(function (chave) { saida[chave] = canonico(valor[chave]); });
+    return saida;
+  }
+  return valor;
+}
+
+function objetoCanonico(valor) {
+  if (valor && typeof valor === 'object' && !Array.isArray(valor)) return canonico(valor);
+  return {};
+}
+
+// A listagem de contatos do Chatwoot não traz updated_at. Para detectar
+// edições de cadastro (biografia/description, empresa, atributos
+// personalizados etc.) comparamos os campos visíveis do contato.
+function contatoAssinatura(contato) {
+  const c = contato && typeof contato === 'object' ? contato : {};
+  return JSON.stringify({
+    name: String(c.name === null || c.name === undefined ? '' : c.name),
+    email: String(c.email === null || c.email === undefined ? '' : c.email),
+    phone_number: String(c.phone_number === null || c.phone_number === undefined ? '' : c.phone_number),
+    identifier: String(c.identifier === null || c.identifier === undefined ? '' : c.identifier),
+    blocked: !!c.blocked,
+    additional_attributes: objetoCanonico(c.additional_attributes),
+    custom_attributes: objetoCanonico(c.custom_attributes)
+  });
+}
+
 function epochSegundos(valor) {
   if (valor === null || valor === undefined || valor === '') return 0;
   if (typeof valor === 'number') {
@@ -710,6 +741,162 @@ function criarSincronizador(deps) {
     const carga = String(pub.carga);
     await sincronizarEquipes(carga);
 
+    // Contatos: a listagem incremental de conversas ordena por
+    // last_activity_at e não enxerga edições de cadastro feitas no contato
+    // (biografia, empresa, atributos personalizados). A reconciliação compara
+    // a listagem de contatos do Chatwoot com o snapshot publicado e atualiza
+    // somente os contatos novos ou alterados.
+    const contatosAtivo = typeof chatwoot.listarContatos === 'function' && typeof store.listarContatos === 'function';
+    let contatosSnapshot = null;
+    let contatosPaginas = 0;
+    let contatosTotal = 0;
+    let contatosNovos = 0;
+    let contatosAtualizados = 0;
+    let contatosIgnorados = 0;
+    let contatosRemovidos = 0;
+    let contatosErros = 0;
+    let contatosErroLista = null;
+    let contatosLimitePaginas = false;
+    let contatosCompleto = false;
+    const contatosVistos = new Set();
+    // Declarados antes da varredura de contatos porque o orçamento e o
+    // indicador de alteração valem para a reconciliação inteira.
+    let tempoEsgotado = false;
+    let alterou = false;
+
+    async function gravarContatoReconciliado(idContato, detalhe) {
+      const contato = Object.assign({}, detalhe || {});
+      contato.id = idContato;
+      await store.salvarContato(carga, contato);
+      contatosSnapshot.set(String(idContato), contato);
+      contatosCache.set(chaveContato(carga, idContato), now() + CONTATO_CACHE_TTL_MS);
+      if (typeof chatwoot.listarNotasContato === 'function' && typeof store.salvarNotasContato === 'function') {
+        try {
+          const notas = await chatwoot.listarNotasContato(idContato);
+          await store.salvarNotasContato(carga, idContato, Array.isArray(notas) ? notas : []);
+        } catch (err) {
+          log('warn', 'Worker CISU: falha ao atualizar notas do contato ' + idContato + ': ' +
+            (err && err.message ? err.message : String(err)));
+        }
+      }
+      return contato;
+    }
+
+    if (contatosAtivo) {
+      try {
+        const mapa = await store.listarContatos(carga);
+        const normalizado = new Map();
+        if (mapa instanceof Map) {
+          mapa.forEach(function (valor, chave) {
+            normalizado.set(String(chave).trim(), valor && typeof valor === 'object' ? valor : {});
+          });
+        }
+        contatosSnapshot = normalizado;
+        let paginaContatos = 1;
+        while (!tempoEsgotado && !contatosErroLista && !contatosLimitePaginas) {
+          if (paginaContatos > maxPaginas) { contatosLimitePaginas = true; break; }
+          if (now() - inicio >= budgetMs) { tempoEsgotado = true; break; }
+          let listaContatos;
+          try {
+            listaContatos = await chatwoot.listarContatos(paginaContatos);
+          } catch (err) {
+            contatosErroLista = err;
+            contatosErros++;
+            log('warn', 'Worker CISU: falha ao listar contatos do Chatwoot na página ' + paginaContatos + ': ' +
+              (err && err.message ? err.message : String(err)));
+            break;
+          }
+          contatosPaginas++;
+          if (!Array.isArray(listaContatos) || !listaContatos.length) break;
+          for (const resumoContato of listaContatos) {
+            if (now() - inicio >= budgetMs) { tempoEsgotado = true; break; }
+            const idContato = inteiroPositivo(resumoContato && resumoContato.id);
+            if (!idContato) {
+              contatosErros++;
+              log('warn', 'Worker CISU: contato sem ID válido na página ' + paginaContatos + '; ignorado.');
+              continue;
+            }
+            contatosVistos.add(String(idContato));
+            contatosTotal++;
+            const anterior = contatosSnapshot.get(String(idContato));
+            if (anterior && contatoAssinatura(anterior) === contatoAssinatura(resumoContato)) {
+              contatosIgnorados++;
+              continue;
+            }
+            try {
+              const detalheContato = await chatwoot.obterContato(idContato);
+              await gravarContatoReconciliado(idContato, detalheContato);
+              if (anterior) contatosAtualizados++; else contatosNovos++;
+              alterou = true;
+            } catch (err) {
+              contatosErros++;
+              log('warn', 'Worker CISU: reconciliação falhou no contato ' + idContato + ': ' +
+                (err && err.message ? err.message : String(err)));
+            }
+          }
+          paginaContatos++;
+        }
+      } catch (err) {
+        contatosSnapshot = null;
+        contatosErroLista = err;
+        contatosErros++;
+        log('warn', 'Worker CISU: falha ao carregar contatos do snapshot; reconciliação de contatos ignorada: ' +
+          (err && err.message ? err.message : String(err)));
+      }
+    }
+
+    contatosCompleto = contatosAtivo && !!contatosSnapshot && !tempoEsgotado &&
+      !contatosErroLista && !contatosLimitePaginas && contatosErros === 0;
+    if (contatosCompleto && typeof store.removerContatos === 'function') {
+      try {
+        const ausentesContatos = [];
+        contatosSnapshot.forEach(function (_dados, chave) {
+          if (!contatosVistos.has(String(chave))) {
+            const idAusente = inteiroPositivo(chave);
+            if (idAusente) ausentesContatos.push(idAusente);
+          }
+        });
+        const removerContatos = [];
+        for (const idContatoAusente of ausentesContatos) {
+          try {
+            const existente = await chatwoot.obterContato(idContatoAusente);
+            const anterior = contatosSnapshot.get(String(idContatoAusente));
+            if (!existente) continue;
+            // A listagem pode mudar de página durante a varredura: se o
+            // contato ainda existe, atualiza o snapshot em vez de remover.
+            if (contatoAssinatura(existente) !== contatoAssinatura(anterior || {})) {
+              await gravarContatoReconciliado(idContatoAusente, existente);
+              contatosAtualizados++;
+              alterou = true;
+            } else {
+              log('warn', 'Worker CISU: contato ' + idContatoAusente + ' não apareceu na listagem, mas ainda existe no Chatwoot; não será removido.');
+            }
+          } catch (err) {
+            if (erroAusente(err)) {
+              removerContatos.push(idContatoAusente);
+            } else {
+              contatosErros++;
+              log('warn', 'Worker CISU: falha ao revalidar contato ausente ' + idContatoAusente + ': ' +
+                (err && err.message ? err.message : String(err)));
+            }
+          }
+        }
+        if (removerContatos.length && contatosErros === 0) {
+          const r = await store.removerContatos(carga, removerContatos);
+          const totalRemovidos = r && r.removidos !== undefined && r.removidos !== null ? Number(r.removidos) : NaN;
+          contatosRemovidos = Number.isFinite(totalRemovidos) ? totalRemovidos : removerContatos.length;
+          removerContatos.forEach(function (idRemovido) { contatosSnapshot.delete(String(idRemovido)); });
+          alterou = true;
+        }
+      } catch (err) {
+        contatosErros++;
+        log('warn', 'Worker CISU: falha ao remover contatos ausentes: ' +
+          (err && err.message ? err.message : String(err)));
+      }
+    }
+    contatosCompleto = contatosAtivo && !!contatosSnapshot && !tempoEsgotado &&
+      !contatosErroLista && !contatosLimitePaginas && contatosErros === 0;
+
     let pagina = 1;
     let paginas = 0;
     let totalAvaliados = 0;
@@ -717,8 +904,6 @@ function criarSincronizador(deps) {
     let ignorados = 0;
     let erros = 0;
     let removidos = 0;
-    let alterou = false;
-    let tempoEsgotado = false;
     let limitePaginas = false;
     let erroLista = null;
     const falhas = [];
@@ -901,6 +1086,14 @@ function criarSincronizador(deps) {
       erros: erros,
       removidos: removidos,
       completo: varreduraCompleta && erros === 0,
+      contatos_paginas: contatosPaginas,
+      contatos_total: contatosTotal,
+      contatos_novos: contatosNovos,
+      contatos_atualizados: contatosAtualizados,
+      contatos_ignorados: contatosIgnorados,
+      contatos_removidos: contatosRemovidos,
+      contatos_erros: contatosErros,
+      contatos_completo: contatosCompleto,
       motivo: motivo,
       falhas: falhas.slice(0, 20),
       duracao_ms: Math.max(0, now() - inicio)
@@ -918,6 +1111,14 @@ function criarSincronizador(deps) {
         erros: erros,
         removidos: removidos,
         completo: resultado.completo,
+        contatos_paginas: contatosPaginas,
+        contatos_total: contatosTotal,
+        contatos_novos: contatosNovos,
+        contatos_atualizados: contatosAtualizados,
+        contatos_ignorados: contatosIgnorados,
+        contatos_removidos: contatosRemovidos,
+        contatos_erros: contatosErros,
+        contatos_completo: contatosCompleto,
         motivo: motivo,
         status: status
       });
@@ -936,8 +1137,15 @@ function criarSincronizador(deps) {
       sufixo = ' Execução com erro (' + motivo + ')' +
         (varreduraCompleta ? '; remoções de conversas ausentes não aplicadas' : '') + '.';
     }
+    let sufixoContatos = '';
+    if (contatosAtivo) {
+      sufixoContatos = ' Contatos: ' + contatosTotal + ' verificado(s), ' +
+        contatosNovos + ' novo(s), ' + contatosAtualizados + ' atualizado(s), ' +
+        contatosRemovidos + ' removido(s), ' + contatosErros + ' erro(s).' +
+        (contatosCompleto ? '' : ' Varredura de contatos incompleta.');
+    }
     const mensagem = 'Reconciliação: ' + totalAvaliados + ' conversa(s) verificada(s), ' +
-      atualizados + ' atualizada(s), ' + removidos + ' removida(s), ' + erros + ' erro(s).' + sufixo;
+      atualizados + ' atualizada(s), ' + removidos + ' removida(s), ' + erros + ' erro(s).' + sufixo + sufixoContatos;
     await registrarSeguro('reconciliacao_chatwoot', status, inicio, mensagem, {
       carga: carga,
       paginas: paginas,
@@ -947,6 +1155,14 @@ function criarSincronizador(deps) {
       erros: erros,
       removidos: removidos,
       completo: resultado.completo,
+      contatos_paginas: contatosPaginas,
+      contatos_total: contatosTotal,
+      contatos_novos: contatosNovos,
+      contatos_atualizados: contatosAtualizados,
+      contatos_ignorados: contatosIgnorados,
+      contatos_removidos: contatosRemovidos,
+      contatos_erros: contatosErros,
+      contatos_completo: contatosCompleto,
       motivo: motivo,
       falhas: falhas.slice(0, 10)
     });

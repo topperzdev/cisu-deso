@@ -53,7 +53,7 @@ function carregarConfig(env) {
     reconcileBudgetMs: numeroEnv(origem, 'RECONCILE_BUDGET_MS', 900000, { min: 1000, max: 1800000 }),
     concurrency: numeroEnv(origem, 'SYNC_CONCURRENCY', 4, { min: 1, max: 8 }),
     incrementalIntervalMs: numeroEnv(origem, 'SYNC_INCREMENTAL_INTERVAL_MS', 5 * 60 * 1000, { min: 1000, max: 24 * 3600 * 1000 }),
-    reconcileIntervalMs: numeroEnv(origem, 'SYNC_RECONCILE_INTERVAL_MS', 12 * 3600 * 1000, { min: 60000, max: 7 * 24 * 3600 * 1000 }),
+    reconcileIntervalMs: numeroEnv(origem, 'SYNC_RECONCILE_INTERVAL_MS', 15 * 60 * 1000, { min: 60000, max: 7 * 24 * 3600 * 1000 }),
     incrementalOverlapSeconds: numeroEnv(origem, 'INCREMENTAL_OVERLAP_SECONDS', 120, { min: 0, max: 7 * 24 * 3600 }),
     healthMaxIdleMs: numeroEnv(origem, 'HEALTH_MAX_IDLE_MS', 900000, { min: 60000, max: 86400000 }),
     httpTimeoutMs: numeroEnv(origem, 'HTTP_TIMEOUT_MS', 15000, { min: 500, max: 120000 }),

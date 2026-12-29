@@ -2,7 +2,7 @@
 
 // Servidor HTTP do worker: recebe o webhook do Chatwoot, expõe rotas
 // administrativas de sincronização e mantém o agendador interno
-// (incremental a cada 5 min e reconciliação completa a cada 12 h).
+// (incremental a cada 5 min e reconciliação completa a cada 15 min).
 
 const http = require('http');
 const { carregarConfig, validarConfig } = require('./lib/config');

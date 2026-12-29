@@ -66,7 +66,7 @@ Na tela **Permissões**, o card **Saúde das automações** consulta a rota `aca
 
 ## Worker em tempo real (Fase 3)
 
-O worker em `worker/` recebe o webhook do Chatwoot, sincroniza mudanças de forma incremental a cada 5 minutos e roda uma reconciliação completa a cada 12 horas para corrigir divergências e remover conversas ausentes. A base publicada (`cisu_padrao_linhas` e `cisu_chatwoot_objetos`) é atualizada no lugar, sem esperar a carga completa de 12 horas. Configuração, variáveis de ambiente, rotas, webhook e ordem de implantação estão em `worker/README.md`.
+O worker em `worker/` recebe o webhook do Chatwoot, sincroniza mudanças de forma incremental a cada 5 minutos e roda uma reconciliação completa a cada 15 minutos para corrigir divergências (inclusive alterações de atributos personalizados e de status que não movem `last_activity_at`) e remover conversas ausentes; a reconciliação também atualiza os contatos cujo cadastro mudou (biografia, empresa, atributos personalizados e notas). A base publicada (`cisu_padrao_linhas` e `cisu_chatwoot_objetos`) é atualizada no lugar, sem esperar a carga completa de 12 horas. Configuração, variáveis de ambiente, rotas, webhook e ordem de implantação estão em `worker/README.md`.
 
 ## Painéis
 

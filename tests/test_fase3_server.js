@@ -53,6 +53,17 @@ function grupoConfigReconcile() {
 
   const limitado = carregarConfig({ RECONCILE_BUDGET_MS: '99999999' });
   assert.strictEqual(limitado.reconcileBudgetMs, 1800000);
+
+  // A reconciliação é a única rotina que captura alterações sem mudança de
+  // last_activity_at (atributos personalizados, status, equipe); por isso o
+  // padrão é de 15 min, e não 12 h.
+  assert.strictEqual(padrao.reconcileIntervalMs, 15 * 60 * 1000);
+
+  const intervalo = carregarConfig({ SYNC_RECONCILE_INTERVAL_MS: '600000' });
+  assert.strictEqual(intervalo.reconcileIntervalMs, 600000);
+
+  assert.strictEqual(carregarConfig({ SYNC_RECONCILE_INTERVAL_MS: '1000' }).reconcileIntervalMs, 60000);
+  assert.strictEqual(carregarConfig({ SYNC_RECONCILE_INTERVAL_MS: '99999999999' }).reconcileIntervalMs, 7 * 24 * 3600 * 1000);
 }
 
 grupoReconcileInicio();

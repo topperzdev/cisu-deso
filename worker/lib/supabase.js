@@ -407,6 +407,42 @@ function criarStore(config, http, deps) {
     return ids;
   }
 
+  async function listarContatos(carga) {
+    const mapa = new Map();
+    let offset = 0;
+    while (offset <= 2000000) {
+      const linhas = await api('cisu_chatwoot_objetos?carga=eq.' + enc(carga) +
+        '&tipo=eq.contato&select=id,dados&order=id.asc&limit=1000&offset=' + offset);
+      (linhas || []).forEach(function (r) {
+        if (!r || r.id === null || r.id === undefined) return;
+        const id = String(r.id).trim();
+        if (!id) return;
+        mapa.set(id, r.dados && typeof r.dados === 'object' ? r.dados : {});
+      });
+      if (!linhas || linhas.length < 1000) break;
+      offset += linhas.length;
+    }
+    return mapa;
+  }
+
+  async function removerContatos(carga, ids) {
+    const unicos = [];
+    const vistos = new Set();
+    (ids || []).forEach(function (id) {
+      const n = inteiroPositivo(id);
+      if (n && !vistos.has(n)) { vistos.add(n); unicos.push(n); }
+    });
+    if (!unicos.length) return { removidos: 0 };
+    for (const lote of emLotes(unicos, 100)) {
+      const lista = lote.join(',');
+      await api('cisu_chatwoot_objetos?carga=eq.' + enc(carga) + '&tipo=eq.contato&id=in.(' + lista + ')',
+        { method: 'DELETE', prefer: 'return=minimal' });
+      await api('cisu_chatwoot_objetos?carga=eq.' + enc(carga) + '&tipo=eq.nota_contato&conversa_id=in.(' + lista + ')',
+        { method: 'DELETE', prefer: 'return=minimal' });
+    }
+    return { removidos: unicos.length };
+  }
+
   async function lerEstado(chave) {
     const linhas = await api('cisu_worker_estado?chave=eq.' + enc(chave) + '&select=valor&limit=1');
     return linhas && linhas.length ? linhas[0].valor : null;
@@ -463,6 +499,8 @@ function criarStore(config, http, deps) {
     removerConversas: removerConversas,
     listarChamados: listarChamados,
     listarContatoIds: listarContatoIds,
+    listarContatos: listarContatos,
+    removerContatos: removerContatos,
     lerEstado: lerEstado,
     gravarEstado: gravarEstado,
     registrarExecucao: registrarExecucao,

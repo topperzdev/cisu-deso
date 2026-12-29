@@ -86,6 +86,14 @@ function criarChatwoot(config, http) {
     return lista;
   }
 
+  async function listarContatos(pagina) {
+    const p = inteiroPositivo(pagina) || 1;
+    const resposta = await http.requisitar(url('/contacts?page=' + p), { method: 'GET', headers: headers });
+    const lista = extrairLista(resposta);
+    if (!Array.isArray(lista)) throw new Error('O Chatwoot não devolveu a lista de contatos.');
+    return lista;
+  }
+
   async function listarTimes() {
     const resposta = await http.requisitar(url('/teams'), { method: 'GET', headers: headers });
     const lista = extrairLista(resposta);
@@ -142,6 +150,7 @@ function criarChatwoot(config, http) {
 
   return {
     listarConversas: listarConversas,
+    listarContatos: listarContatos,
     listarTimes: listarTimes,
     obterConversa: obterConversa,
     listarMensagens: listarMensagens,

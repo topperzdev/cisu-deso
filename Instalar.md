@@ -19,7 +19,7 @@ O worker externo (`worker/`) mantém a carga publicada em quase tempo real, sem 
 
 - recebe os webhooks assinados do Chatwoot (`conversation_*`, `message_*`, `contact_*`) e atualiza a conversa ou o contato no Supabase em segundos;
 - executa uma sincronização incremental a cada 5 minutos, olhando apenas o que mudou desde o cursor salvo em `cisu_worker_estado`;
-- faz uma reconciliação completa uma vez por dia (ou quando solicitada) para detectar divergências e remover conversas que sumiram do Chatwoot;
+- faz uma reconciliação completa a cada 15 minutos (configurável em `SYNC_RECONCILE_INTERVAL_MS`, ou quando solicitada) para detectar divergências — inclusive alterações de atributos personalizados e de status que não movem `last_activity_at` — e remover conversas que sumiram do Chatwoot; na mesma passada reconcilia os contatos (biografia, empresa, atributos personalizados e notas), atualizando apenas os novos ou alterados;
 - registra execuções em `cisu_execucoes` (`sync_incremental`, `reconciliacao_chatwoot`, `webhook_chatwoot`) e aparece no card **Saúde das automações** em "Worker em tempo real";
 - atualiza `cisu_padrao_publicacao.atualizada_em`, exibido como "Dados atualizados em".
 
