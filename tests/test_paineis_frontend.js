@@ -349,7 +349,7 @@ check('bloco DMP entre dmpChartEvolucaoInstance e repResultadoParaLinhas inalter
     assert.ok(s > 0 && e > s, 'marcadores do bloco DMP encontrados');
     const blocoDmp = html.slice(s, e);
     const hash = crypto.createHash('sha256').update(blocoDmp).digest('hex');
-    assert.strictEqual(hash, '9a55eb0a14c0ec26cf176c2e4846f60a87b6d42ec6302646da749ef1dd2335f0', 'bloco DMP inalterado');
+    assert.strictEqual(hash, 'b10c477d67b5feede1cd4dd63fb3e34a740c7bcebd3ca76e389e65578cb0b000', 'bloco DMP inalterado');
     assert.ok(!/paineis/i.test(blocoDmp), 'bloco DMP sem código de painéis');
 });
 

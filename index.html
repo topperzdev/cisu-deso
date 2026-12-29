@@ -5050,6 +5050,7 @@
                             options: {
                                 responsive: true,
                                 maintainAspectRatio: false,
+                                devicePixelRatio: 2,
                                 interaction: { mode: 'index', intersect: false },
                                 plugins: {
                                     legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
@@ -5965,9 +5966,53 @@
 
         function repPdfCorTexto(doc, cor) { doc.setTextColor(cor[0], cor[1], cor[2]); }
 
+        // Captura o gráfico do DMP Evolução exibido na tela (linha ou barras,
+        // conforme a escolha atual) como PNG com fundo branco para o PDF.
+        // Retorna null (sem quebrar o PDF) quando não há gráfico desenhado.
+        function repDmpCapturarGrafico() {
+            try {
+                const instancia = dmpChartEvolucaoInstance;
+                if (!instancia) return null;
+                const tipo = dmpChartTipo === 'bar' ? 'barras' : 'linhas';
+                let dataUrl = '';
+                const original = instancia.canvas || (instancia.ctx && instancia.ctx.canvas) || null;
+                if (original && original.width > 0 && original.height > 0 &&
+                    typeof document !== 'undefined' && typeof document.createElement === 'function') {
+                    try {
+                        const copia = document.createElement('canvas');
+                        copia.width = original.width;
+                        copia.height = original.height;
+                        const ctx = copia.getContext && copia.getContext('2d');
+                        if (ctx) {
+                            ctx.fillStyle = '#ffffff';
+                            ctx.fillRect(0, 0, copia.width, copia.height);
+                            ctx.drawImage(original, 0, 0);
+                            dataUrl = copia.toDataURL('image/png');
+                        }
+                    } catch (e) {
+                        dataUrl = '';
+                    }
+                }
+                if (!dataUrl && typeof instancia.toBase64Image === 'function') {
+                    dataUrl = instancia.toBase64Image('image/png', 1);
+                }
+                if (typeof dataUrl !== 'string' || dataUrl.indexOf('data:image/') !== 0) return null;
+                return {
+                    dataUrl: dataUrl,
+                    titulo: 'Gráfico — DMP por mês (' + tipo + ')',
+                    legenda: 'Horas por chamado enquadrado (QD003 / QD002), por regional'
+                };
+            } catch (e) {
+                console.warn('DMP Evolução: não foi possível capturar o gráfico para o PDF.', e);
+                return null;
+            }
+        }
+
         // Núcleo puro: recebe os dados já carregados e devolve o jsPDF pronto.
         // Separado da interface para poder ser testado fora do navegador.
-        function repPdfDocumento(dados, JsPDF, timbrado) {
+        // `opcoes.grafico` (opcional): { dataUrl, titulo, legenda } para anexar
+        // ao final o gráfico selecionado na tela (ex.: DMP Evolução).
+        function repPdfDocumento(dados, JsPDF, timbrado, opcoes) {
             if (!dados || (!(dados.blocos || []).length && !dados.texto)) throw new Error('Nenhum resultado para exportar.');
             if (typeof JsPDF !== 'function') throw new Error('A biblioteca de PDF não carregou. Recarregue a página (Ctrl+F5) e tente de novo.');
 
@@ -6281,6 +6326,43 @@
                 y += 6;
             });
 
+            // ---- gráfico selecionado (opcional, ex.: DMP Evolução) ----
+            const grafico = opcoes && opcoes.grafico;
+            if (grafico && grafico.dataUrl) {
+                let proporcao = 0.36;
+                try {
+                    const props = doc.getImageProperties(grafico.dataUrl);
+                    if (props && props.width > 0 && props.height > 0) proporcao = props.height / props.width;
+                } catch (e) {
+                    // Mantém a proporção padrão (16:6) se a imagem não informar dimensões.
+                }
+                const larguraGrafico = Math.min(LARGURA, 210);
+                const alturaGrafico = larguraGrafico * proporcao;
+                if (y + 9 + alturaGrafico + 6 > LIMITE) novaPagina();
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(9.6);
+                repPdfCorTexto(doc, AZUL);
+                doc.text(repPdfTexto(grafico.titulo || 'Gráfico'), MARGEM, y + 2.8);
+                if (grafico.legenda) {
+                    doc.setFont('helvetica', 'normal');
+                    doc.setFontSize(6.8);
+                    repPdfCorTexto(doc, CINZA);
+                    doc.text(repPdfTexto(grafico.legenda), PAGINA_L - MARGEM, y + 2.8, { align: 'right' });
+                }
+                y += 5.2;
+                doc.setDrawColor(AZUL[0], AZUL[1], AZUL[2]);
+                doc.setLineWidth(0.35);
+                doc.line(MARGEM, y, PAGINA_L - MARGEM, y);
+                y += 2;
+                const xGrafico = MARGEM + (LARGURA - larguraGrafico) / 2;
+                doc.setFillColor(255, 255, 255);
+                doc.setDrawColor(REP_PDF_LINHA[0], REP_PDF_LINHA[1], REP_PDF_LINHA[2]);
+                doc.setLineWidth(0.2);
+                doc.roundedRect(xGrafico, y, larguraGrafico, alturaGrafico, 1.2, 1.2, 'FD');
+                doc.addImage(grafico.dataUrl, 'PNG', xGrafico, y, larguraGrafico, alturaGrafico, undefined, 'FAST');
+                y += alturaGrafico + 6;
+            }
+
             // ---- numeração das páginas ----
             const totalPaginas = doc.getNumberOfPages();
             for (let i = 1; i <= totalPaginas; i++) {
@@ -6296,8 +6378,9 @@
 
         // Gera e baixa o PDF de qualquer resultado. `dados` no formato
         // { titulo, meta, blocos: [{ titulo, colunas, linhas, total }] } ou
-        // { titulo, meta, texto } (relatório diário).
-        async function repPdfBaixar(dados, nomeBase, elStatus) {
+        // { titulo, meta, texto } (relatório diário). `opcoes.grafico`
+        // (opcional) anexa o gráfico selecionado na tela (ex.: DMP Evolução).
+        async function repPdfBaixar(dados, nomeBase, elStatus, opcoes) {
             if (!dados) { repStatus(elStatus, 'Gere o resultado antes de baixar o PDF.', 'aviso'); return; }
             const botoes = document.querySelectorAll('.rep-pdf-btn');
             const rotulos = [];
@@ -6306,7 +6389,7 @@
             try {
                 await new Promise(function (r) { setTimeout(r, 60); });
                 const JsPDF = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
-                const doc = repPdfDocumento(dados, JsPDF, DESO_TIMBRADO_PNG);
+                const doc = repPdfDocumento(dados, JsPDF, DESO_TIMBRADO_PNG, opcoes);
                 const nome = String(nomeBase || 'relatorio').replace(/\.(csv|pdf)$/i, '') + '.pdf';
                 doc.save(nome);
                 repStatusParar(elStatus, 'PDF gerado com ' + doc.getNumberOfPages() + ' pagina(s): ' + nome, 'sucesso');
@@ -6322,7 +6405,8 @@
             const dados = REP_STATE.resultados[prefixo];
             const elStatus = prefixo === 'db' ? 'dbReportStatus' : (prefixo === 'dmp' ? 'dmpReportStatus' : 'builderStatus');
             if (!dados) { repStatus(elStatus, 'Execute a consulta antes de baixar o PDF.', 'aviso'); return; }
-            await repPdfBaixar(dados, repNomeArquivo(prefixo).replace(/\.csv$/i, ''), elStatus);
+            const opcoes = prefixo === 'dmp' ? { grafico: repDmpCapturarGrafico() } : undefined;
+            await repPdfBaixar(dados, repNomeArquivo(prefixo).replace(/\.csv$/i, ''), elStatus, opcoes);
         }
 
         // ---- adaptadores dos relatórios prontos ----
