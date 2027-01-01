@@ -176,14 +176,15 @@ if (require.main === module) {
     try {
       const instancia = await iniciarServidor(process.env);
       let fechando = false;
-      async function encerrar() {
+      async function encerrar(sinal) {
         if (fechando) return;
         fechando = true;
+        try { instancia.deps.logger.info('[cisu-worker] encerrando (' + (sinal || 'sinal') + ').'); } catch (e) { /* ignora */ }
         try { await instancia.parar(); } catch (e) { /* ignora */ }
         process.exit(0);
       }
-      process.on('SIGINT', encerrar);
-      process.on('SIGTERM', encerrar);
+      process.on('SIGINT', function () { encerrar('SIGINT'); });
+      process.on('SIGTERM', function () { encerrar('SIGTERM'); });
     } catch (err) {
       try { console.error('[cisu-worker] falha ao iniciar: ' + (err && err.message ? err.message : String(err))); } catch (e) { /* ignora */ }
       process.exit(1);

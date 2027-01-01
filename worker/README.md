@@ -120,6 +120,7 @@ Monitoramento com UptimeRobot:
 1. Crie um monitor **HTTP(s)** para `https://<seu-worker>/health`. O HTTP 200 confirma que o processo está no ar; se o worker cair ou travar, o Render reinicia e o monitor alerta a indisponibilidade.
 2. Para detectar também o incremental parado ou atrasado, crie um monitor do tipo **Keyword** para a mesma URL com a palavra-chave `"saudavel":true` (exatamente assim, sem espaços, como o JSON é serializado) e alerta quando a palavra-chave **não** existir. Enquanto a carga estiver fresca a keyword é encontrada; quando `saudavel` virar `false` (ou o worker parar de responder), o alerta dispara.
 3. O monitor Keyword já cobre também a queda do worker, então o monitor HTTP pode ser mantido só para acompanhar disponibilidade e histórico de resposta. Ajuste `HEALTH_MAX_IDLE_MS` conforme a folga desejada acima do intervalo de `SYNC_INCREMENTAL_INTERVAL_MS` (padrão: execução a cada 5 min, alerta após 15 min sem execução bem-sucedida).
+4. No plano gratuito do Render a instância é suspensa após alguns minutos sem tráfego (e pode responder 502 enquanto está suspensa). Além do UptimeRobot, o workflow `.github/workflows/keepalive.yml` faz `GET /health` a cada 5 minutos com timeout longo para aguardar o cold start, mantendo o serviço acordado. Quando o processo recebe `SIGTERM`, o worker registra `[cisu-worker] encerrando (SIGTERM).` no log. Para eliminar a suspensão, use uma instância paga no Render.
 
 ## 4. Linha de comando
 

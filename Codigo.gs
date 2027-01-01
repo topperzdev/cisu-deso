@@ -522,75 +522,7 @@ function doGet(e) {
 
     // ===== MODO PERÍODO =====
     if (e.parameter.data_ini && e.parameter.data_fim) {
-      var ini = parseData(e.parameter.data_ini);
-      var fim = parseData(e.parameter.data_fim);
-
-      if (!ini || !fim || ini > fim) {
-        return saidaJson({ encontrado: false, erro: "Período inválido" });
-      }
-
-      var dias = Math.round((fim - ini) / 86400000) + 1;
-      if (dias > LIMITE_DIAS) {
-        return saidaJson({ encontrado: false, erro: "Período muito grande (máx. " + LIMITE_DIAS + " dias)" });
-      }
-
-      var antes = formataData(new Date(ini.getTime() - 86400000));
-      var depois = formataData(new Date(fim.getTime() + 86400000));
-
-      var filtro = [
-        { attribute_key: "created_at", filter_operator: "is_greater_than", values: [antes], query_operator: "AND" },
-        { attribute_key: "created_at", filter_operator: "is_less_than", values: [depois], query_operator: null }
-      ];
-
-      var res = buscaPaginas(base, headers, filtro, "", cfg.MAX_PAGINAS, null);
-      if (res.erro) return saidaJson({ encontrado: false, erro: res.erro });
-
-      var canc = idsCancelados(e);
-      var cancPlanilha = idsCanceladosPlanilha(cfg); // CISUs cancelados registrados na ficha (aba de controle)
-      var todos = e.parameter.todos === "1";
-      var lista = [];
-
-      res.itens.forEach(function (conv) {
-        var ca = conv.custom_attributes || "";
-
-        if (todos || ca.cisu_abertura || ca.cisu_fechamento) {
-          var id = String(conv.id);
-          var manual = canc.hasOwnProperty(id);
-          var marcado = manual || cancPlanilha[id] === true;
-
-          if (marcado) {
-            if (manual) canc[id] = true;
-            ca = JSON.parse(JSON.stringify(ca));
-
-            if (ca.cisu_abertura) ca.cisu_abertura = cisuComoCancelado(ca.cisu_abertura);
-            if (ca.cisu_fechamento) ca.cisu_fechamento = cisuComoCancelado(ca.cisu_fechamento);
-
-            ca.situacao_cisu = "CANCELADO";
-          }
-
-          if (todos) {
-            ca = JSON.parse(JSON.stringify(ca));
-            var chamadoCancelado = ["sim", "s", "true", "1"].indexOf(String(ca.cancelado == null ? "" : ca.cancelado).trim().toLowerCase()) !== -1;
-            ca.situacao_chamado = (chamadoCancelado || marcado) ? "CANCELADO" : "";
-            ca.status_chamado = conv.status || "";
-          }
-
-          lista.push({
-            chatwoot_id: conv.id,
-            nome_emissor: conv.meta && conv.meta.assignee ? conv.meta.assignee.name : "",
-            custom_attributes: ca
-          });
-        }
-      });
-
-      return saidaJson({
-        encontrado: true,
-        truncado: res.truncado,
-        varridos: res.itens.length,
-        total: lista.length,
-        cancelados_encontrados: Object.keys(canc).filter(function (k) { return canc[k]; }),
-        lista: lista
-      });
+      return periodoRelatorio_(e, cfg, base, headers, LIMITE_DIAS);
     }
 
     // ===== MODO ÚNICO: CONSULTA DO CHAMADO =====
@@ -1849,6 +1781,134 @@ function parseData(s) {
 
 function formataData(d) {
   return Utilities.formatDate(d, "UTC", "yyyy-MM-dd");
+}
+
+// ==========================================================
+// RELATÓRIO MENSAL / PERÍODO (data_ini + data_fim)
+// Lê as conversas da carga publicada mantida pelo worker no Supabase: a
+// varredura direta no Chatwoot (até 1000 conversas por bloco, página a página)
+// estourava o tempo do Apps Script no relatório de todos os chamados do mês.
+// Sem a base disponível, cai na busca direta no Chatwoot de sempre.
+// ==========================================================
+function periodoRelatorio_(e, cfg, base, headers, limiteDias) {
+  var ini = parseData(e.parameter.data_ini);
+  var fim = parseData(e.parameter.data_fim);
+
+  if (!ini || !fim || ini > fim) {
+    return saidaJson({ encontrado: false, erro: "Período inválido" });
+  }
+
+  var dias = Math.round((fim - ini) / 86400000) + 1;
+  var maxDias = limiteDias || 366;
+  if (dias > maxDias) {
+    return saidaJson({ encontrado: false, erro: "Período muito grande (máx. " + maxDias + " dias)" });
+  }
+
+  var todos = e.parameter.todos === "1";
+  var canc = idsCancelados(e);
+  var cancPlanilha = idsCanceladosPlanilha(cfg); // CISUs cancelados registrados na ficha (aba de controle)
+  var lista = [];
+  var itens = periodoConversasDaBase_(cfg, e.parameter.data_ini, e.parameter.data_fim);
+  var truncado = false;
+  var fonte = "base";
+
+  if (!itens) {
+    var antes = formataData(new Date(ini.getTime() - 86400000));
+    var depois = formataData(new Date(fim.getTime() + 86400000));
+
+    var filtro = [
+      { attribute_key: "created_at", filter_operator: "is_greater_than", values: [antes], query_operator: "AND" },
+      { attribute_key: "created_at", filter_operator: "is_less_than", values: [depois], query_operator: null }
+    ];
+
+    var res = buscaPaginas(base, headers, filtro, "", cfg.MAX_PAGINAS, null);
+    if (res.erro) return saidaJson({ encontrado: false, erro: res.erro });
+    itens = res.itens || [];
+    truncado = res.truncado === true;
+    fonte = "chatwoot";
+  }
+
+  itens.forEach(function (conv) {
+    var ca = conv.custom_attributes || "";
+
+    if (todos || ca.cisu_abertura || ca.cisu_fechamento) {
+      var id = String(conv.id);
+      var manual = canc.hasOwnProperty(id);
+      var marcado = manual || cancPlanilha[id] === true;
+
+      if (marcado) {
+        if (manual) canc[id] = true;
+        ca = JSON.parse(JSON.stringify(ca));
+
+        if (ca.cisu_abertura) ca.cisu_abertura = cisuComoCancelado(ca.cisu_abertura);
+        if (ca.cisu_fechamento) ca.cisu_fechamento = cisuComoCancelado(ca.cisu_fechamento);
+
+        ca.situacao_cisu = "CANCELADO";
+      }
+
+      if (todos) {
+        ca = JSON.parse(JSON.stringify(ca));
+        var chamadoCancelado = ["sim", "s", "true", "1"].indexOf(String(ca.cancelado == null ? "" : ca.cancelado).trim().toLowerCase()) !== -1;
+        ca.situacao_chamado = (chamadoCancelado || marcado) ? "CANCELADO" : "";
+        ca.status_chamado = conv.status || "";
+      }
+
+      lista.push({
+        chatwoot_id: conv.id,
+        nome_emissor: conv.meta && conv.meta.assignee ? conv.meta.assignee.name : "",
+        custom_attributes: ca
+      });
+    }
+  });
+
+  return saidaJson({
+    encontrado: true,
+    truncado: truncado,
+    varridos: itens.length,
+    total: lista.length,
+    cancelados_encontrados: Object.keys(canc).filter(function (k) { return canc[k]; }),
+    fonte: fonte,
+    lista: lista
+  });
+}
+
+// Conversas da carga publicada (Supabase) criadas no período, pelo calendário
+// local de Sergipe (created_at é epoch em segundos). Devolve null quando a base
+// não está configurada ou falhou, para o chamador usar a busca no Chatwoot.
+function periodoConversasDaBase_(cfg, dataIni, dataFim) {
+  if (typeof cisuConversasDiario_ !== "function") return null;
+
+  var iniMs = periodoInicioDiaMs_(dataIni, cfg.FUSO_HORAS);
+  var fimMs = periodoInicioDiaMs_(dataFim, cfg.FUSO_HORAS);
+  if (iniMs === null || fimMs === null) return null;
+  fimMs += 86400000; // inclui o dia final inteiro
+
+  var daBase = null;
+  try {
+    daBase = cisuConversasDiario_();
+  } catch (err) {
+    console.warn("Relatório por período sem a base publicada: " + (err && err.message ? err.message : err));
+    daBase = null;
+  }
+  if (!daBase || !daBase.conversas) return null;
+
+  var conversas = [];
+  daBase.conversas.forEach(function (conv) {
+    if (!conv || conv.id == null) return;
+    var criadoMs = Number(conv.created_at) * 1000;
+    if (!isFinite(criadoMs) || criadoMs < iniMs || criadoMs >= fimMs) return;
+    conversas.push(conv);
+  });
+
+  return conversas;
+}
+
+// "2026-12-01" (dia local em Sergipe) -> epoch ms do início desse dia em UTC.
+function periodoInicioDiaMs_(dataIso, fusoHoras) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dataIso || ""));
+  if (!m) return null;
+  var fuso = Number(fusoHoras) || 0;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], 0, 0, 0) - fuso * 3600000;
 }
 
 function saidaJson(obj) {

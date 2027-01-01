@@ -1,0 +1,28 @@
+name: Keep-alive do worker
+
+# O serviço cisu-worker-sgo roda no plano gratuito do Render, que suspende a
+# instância depois de alguns minutos sem tráfego e pode devolver 502 enquanto
+# ela está suspensa. Este ping periódico (com timeout longo para aguardar o
+# cold start) mantém o worker acordado junto com o monitor do UptimeRobot.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keepalive-worker
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Acordar o worker e conferir /health
+        run: |
+          curl -fsS --max-time 120 --retry 2 --retry-delay 20 \
+            -o /dev/null -w 'HTTP %{http_code} em %{time_total}s\n' \
+            https://cisu-worker-sgo.onrender.com/health
